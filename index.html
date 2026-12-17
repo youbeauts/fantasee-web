@@ -125,6 +125,52 @@ details[open] summary h2::after{content:'Hide'}
   <div><p>Floats your live score over Kayo, Prime or any app. Tap, then switch apps.</p><button id="pipGo" type="button">Float score</button></div>
 </section>
 <div class="feed" id="feed" aria-label="Recent scoring"></div>
+<style>
+.bets{margin-top:6px}
+.bet{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px}
+.bet.won{border-color:var(--win)}.bet.lost{border-color:var(--lose)}
+.bh{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.bh b{font:700 18px var(--num);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pill{flex:none;font:700 13px var(--num);letter-spacing:.3px;padding:3px 9px;border-radius:999px;background:var(--line);color:var(--dim)}
+.pill.live{background:var(--live);color:#05080e}.pill.won{background:var(--win);color:#05080e}.pill.lost{background:var(--lose);color:#fff}
+.bsub{font-size:12px;color:var(--dim);margin:2px 0 4px}
+.leg{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:8px;align-items:center;padding:7px 0;border-top:1px solid var(--line)}
+.leg .ic{font:800 16px var(--num);text-align:center;color:var(--dim)}
+.leg.won .ic{color:var(--win)}.leg.lost .ic{color:var(--lose)}.leg.live .ic{color:var(--live)}
+.leg .ln{font-weight:600;font-size:14px;line-height:1.3}
+.leg .ls{font-size:12px;color:var(--dim)}
+.leg .lp{height:5px;border-radius:3px;background:var(--line);margin-top:5px;overflow:hidden}
+.leg .lp i{display:block;height:100%;background:var(--live);transition:width .6s}
+.leg.won .lp i{background:var(--win)}.leg.lost .lp i{background:var(--lose)}
+.leg .lv{font:700 20px var(--num);font-variant-numeric:tabular-nums;text-align:right}
+.leg.flash{animation:flash 2.2s}
+.bact{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.bact button,.bact .btn{min-height:40px;padding:7px 12px;font-size:14px}
+.btn{display:inline-flex;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:8px;cursor:pointer}
+.btn.go{background:var(--win);color:#05080e;border-color:var(--win);font-weight:600}
+.bedit{background:var(--panel);border:2px solid var(--win);border-radius:12px;padding:12px;margin:8px 0;display:grid;gap:10px}
+.bedit h3{margin:0;font:700 18px var(--num)}
+.bedit .row{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}
+.bedit label{display:grid;gap:3px;font-size:12px;color:var(--dim)}
+.bedit input,.bedit select{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px;font-size:16px;min-height:40px;width:100%}
+.bedit .legbox{border:1px solid var(--line);border-radius:10px;padding:8px;display:grid;gap:8px}
+.bedit .legbox .rm{justify-self:end;min-height:32px;padding:4px 10px;font-size:13px;color:var(--lose)}
+.bedit .hint{font-size:12px;color:var(--dim);margin:0}
+.compact #betAdd,.compact #betEditor,.compact .bet .bact{display:none}
+.compact .bets.none{display:none}
+.compact .leg .lv{font-size:17px}
+</style>
+<section class="bets" id="betsBox" aria-label="My bets">
+  <h2><span>My bets</span><span id="betSum"></span></h2>
+  <div id="betList"></div>
+  <div id="betEditor"></div>
+  <div class="bact" id="betAdd">
+    <label class="btn go" for="betShot">Add from screenshot</label>
+    <input type="file" id="betShot" accept="image/*" hidden>
+    <button id="betManual" type="button">Add manually</button>
+    <button id="betClear" type="button" hidden>Clear settled</button>
+  </div>
+</section>
 <h2><span>My starters</span><span id="myProg"></span></h2>
 <div class="rows" id="myRows"><div class="empty">Waiting for data…</div></div>
 <details id="opBox"><summary><h2><span>Opponent starters</span></h2></summary><div class="rows" id="opRows"></div></details>
@@ -258,6 +304,7 @@ async function viaEither(direct, proxied){
 }
 const sleeper = p => DEMO ? demo.sleeper(p) : viaEither('https://api.sleeper.app/v1' + p, '/sleeper' + p);
 const espn = () => DEMO ? demo.espn() : viaEither('https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard', '/espn');
+const espnBox = id => DEMO ? demo.summary(id) : viaEither('https://site.api.espn.com/apis/site/v2/sports/football/nfl/summary?event=' + encodeURIComponent(id), '/espn-summary?event=' + encodeURIComponent(id));
 
 /* ---------- setup ---------- */
 async function boot(){
@@ -314,7 +361,9 @@ async function poll(){
     ]);
     const games = parseGames(sb);
     anyLive = Object.values(games).some(g => g.state === 'in');
-    snaps.push({ t: Date.now(), week, matchups: Object.fromEntries(mu), games, glist: gameList(sb) });
+    const glist = gameList(sb);
+    const box = await betBoxes(glist);
+    snaps.push({ t: Date.now(), week, matchups: Object.fromEntries(mu), games, glist, box });
     const cutoff = Date.now() - 180e3 - cfg.delay * 1000;
     while(snaps.length > 2 && snaps[1].t < cutoff) snaps.shift();
     $('#dot').className = 'dot ' + (anyLive ? 'live' : 'ok');
@@ -357,7 +406,7 @@ function gameList(sb){
     const c = ev.competitions && ev.competitions[0]; if(!c) return null;
     const st = c.status || ev.status || {};
     const h = c.competitors.find(x => x.homeAway === 'home'), a = c.competitors.find(x => x.homeAway === 'away');
-    return h && a && { h: h.team.abbreviation, a: a.team.abbreviation, hs: h.score, as: a.score, state: st.type && st.type.state, detail: st.type && st.type.shortDetail, date: ev.date };
+    return h && a && { id: ev.id, h: h.team.abbreviation, a: a.team.abbreviation, hs: h.score, as: a.score, state: st.type && st.type.state, detail: st.type && st.type.shortDetail, date: ev.date };
   }).filter(Boolean);
 }
 const ESPN_ABBR = { WAS: 'WSH' };
@@ -464,6 +513,7 @@ function render(){
   const bench = me ? (me.players || []).filter(id => !(me.starters || []).includes(id)) : [];
   $('#benchRows').innerHTML = bench.length ? rows(lid, me, bench, bench.map(() => 'BN'), 'me') : '<div class="empty">No bench players.</div>';
   $('#myProg').textContent = me ? `${pm.post} done` : '';
+  renderBets();
   renderTicker();
   renderBoard();
   // Android app: keep the live score in the notification shade
@@ -471,7 +521,7 @@ function render(){
     const line = op ? `${teamName(lid, me.roster_id)} ${f1(myP)} – ${f1(opP)} ${teamName(lid, op.roster_id)}  ${m >= 0 ? '▲' : '▼'}${f1(Math.abs(m))}` : `${teamName(lid, me.roster_id)} ${f1(myP)}`;
     try{ FantaseeAndroid.score(c.L.name.trim() + ' · Week ' + shown.week, line); }catch{}
   }
-  $('#feed').innerHTML = events.map(e => `<span class="ev ${e.who}">${esc(e.who === 'me' ? '' : 'Opp · ')}${esc(e.name)} <b>${e.d > 0 ? '+' : ''}${f1(e.d)}</b></span>`).join('');
+  $('#feed').innerHTML = events.map(e => `<span class="ev ${e.who}">${esc(e.who === 'me' || e.bet ? '' : 'Opp · ')}${esc(e.name)} <b>${e.bet ? '' : (e.d > 0 ? '+' : '') + f1(e.d)}</b></span>`).join('');
 }
 
 /* ---------- ticker ---------- */
@@ -485,7 +535,11 @@ function renderTicker(){
       ? `<span><span class="dm">${esc(L.name.trim())}</span> ${esc(teamName(lid, me.roster_id))} ${f1(a)} – ${f1(b)} ${esc(teamName(lid, op.roster_id))} <span class="${m >= 0 ? 'up' : 'down'}">${m >= 0 ? '▲' : '▼'}${f1(Math.abs(m))}</span></span>`
       : `<span><span class="dm">${esc(L.name.trim())}</span> ${esc(teamName(lid, me.roster_id))} ${f1(a)}</span>`);
   }
-  for(const e of events.slice(0, 5)) items.push(`<span class="${e.who === 'me' ? 'up' : 'down'}">${e.who === 'op' ? 'Opp ' : ''}${esc(e.name)} ${e.d > 0 ? '+' : ''}${f1(e.d)}</span>`);
+  for(const b of bets){
+    const r = betResult(b), w = r.legs.filter(l => l.st === 'won').length;
+    items.push(`<span><span class="dm">Bet</span> ${esc(b.title || 'Bet')} <span class="${r.st === 'won' ? 'up' : r.st === 'lost' ? 'down' : r.st === 'live' ? 'lv' : 'dm'}">${r.st === 'won' ? 'WON' : r.st === 'lost' ? 'LOST' : `${w}/${b.legs.length} legs`}</span>${b.ret ? ` <span class="dm">$${esc(b.ret)}</span>` : ''}</span>`);
+  }
+  for(const e of events.slice(0, 5)) items.push(`<span class="${e.who === 'me' ? 'up' : 'down'}">${e.who === 'op' && !e.bet ? 'Opp ' : ''}${esc(e.name)} ${e.bet ? '' : (e.d > 0 ? '+' : '') + f1(e.d)}</span>`);
   // every other matchup in each league
   for(const L of leagues){
     const lid = L.league_id, myRid = ctx[lid].myRid, pairs = {};
@@ -550,6 +604,270 @@ function renderBoard(){
   $('#board').innerHTML = out.join('');
 }
 
+/* ---------- My bets: legs tracked live from ESPN box scores ---------- */
+let bets = store.get('bets', []);
+let legPrev = {}, legFlash = {}, draft = null;
+const saveBets = () => store.set('bets', bets);
+const STATS = { receptions: 'Receptions', receivingYards: 'Receiving yds', rushingYards: 'Rushing yds', passingYards: 'Passing yds',
+  passingTouchdowns: 'Passing TDs', rushRecYards: 'Rush + rec yds', touchdowns: 'Touchdowns' };
+const KINDS = { plus: 'Player N+ (e.g. 5+ receptions)', prop: 'Player over / under', td: 'Anytime touchdown', win: 'Team to win (head to head)', line: 'Line (handicap)', total: 'Total points over / under' };
+const TEAMS = { ARI: 'Arizona Cardinals', ATL: 'Atlanta Falcons', BAL: 'Baltimore Ravens', BUF: 'Buffalo Bills', CAR: 'Carolina Panthers', CHI: 'Chicago Bears',
+  CIN: 'Cincinnati Bengals', CLE: 'Cleveland Browns', DAL: 'Dallas Cowboys', DEN: 'Denver Broncos', DET: 'Detroit Lions', GB: 'Green Bay Packers',
+  HOU: 'Houston Texans', IND: 'Indianapolis Colts', JAX: 'Jacksonville Jaguars', KC: 'Kansas City Chiefs', LAC: 'Los Angeles Chargers', LAR: 'Los Angeles Rams',
+  LV: 'Las Vegas Raiders', MIA: 'Miami Dolphins', MIN: 'Minnesota Vikings', NE: 'New England Patriots', NO: 'New Orleans Saints', NYG: 'New York Giants',
+  NYJ: 'New York Jets', PHI: 'Philadelphia Eagles', PIT: 'Pittsburgh Steelers', SEA: 'Seattle Seahawks', SF: 'San Francisco 49ers', TB: 'Tampa Bay Buccaneers',
+  TEN: 'Tennessee Titans', WSH: 'Washington Commanders' };
+const nick = a => TEAMS[a] ? TEAMS[a].split(' ').pop() : a;
+const norm = n => String(n || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z ]/g, ' ').replace(/\b(jr|sr|ii|iii|iv)\b/g, ' ').replace(/\s+/g, ' ').trim();
+const findGame = (gl, b) => (gl || []).find(g => g.a === b.a && g.h === b.h) || (gl || []).find(g => [g.a, g.h].includes(b.a) && [g.a, g.h].includes(b.h));
+const boxCache = {};   // final box scores never change, so they are kept
+
+async function betBoxes(glist){
+  const out = {};
+  const ids = new Set();
+  for(const b of bets){ const g = findGame(glist, b); if(g && g.id && g.state !== 'pre') ids.add(g.id); }
+  await Promise.all([...ids].map(async id => {
+    const g = glist.find(x => x.id === id);
+    if(boxCache[id] && (boxCache[id].final || Date.now() - boxCache[id].at < 15000)){ out[id] = boxCache[id].p; return; }
+    try{
+      const p = parseBox(await espnBox(id));
+      boxCache[id] = { p, at: Date.now(), final: g && g.state === 'post' };
+      out[id] = p;
+    }catch{ if(boxCache[id]) out[id] = boxCache[id].p; }
+  }));
+  return out;
+}
+function parseBox(j){
+  const out = {};
+  for(const team of (j && j.boxscore && j.boxscore.players) || []){
+    for(const cat of team.statistics || []){
+      const keys = cat.keys || [];
+      for(const a of cat.athletes || []){
+        const n = norm(a.athlete && a.athlete.displayName); if(!n) continue;
+        const o = out[n] = out[n] || { team: team.team && team.team.abbreviation };
+        keys.forEach((k, i) => { const v = parseFloat(String((a.stats || [])[i]).split('/')[0]); if(isFinite(v) && !(k in o)) o[k] = v; });
+      }
+    }
+  }
+  return out;
+}
+function statOf(box, player, stat){
+  if(!box) return null;
+  const n = norm(player);
+  let o = box[n];
+  if(!o){ // fall back to surname + first initial ("C. McCaffrey", typos in a read slip)
+    const parts = n.split(' '), last = parts[parts.length - 1], first = (parts[0] || '')[0];
+    const hit = Object.keys(box).filter(k => k.split(' ').pop() === last && (!first || k[0] === first));
+    if(hit.length === 1) o = box[hit[0]];
+  }
+  if(!o) return 0;   // no stats yet: hasn't touched the ball
+  const v = k => o[k] || 0;
+  if(stat === 'touchdowns') return v('rushingTouchdowns') + v('receivingTouchdowns') + v('kickReturnTouchdowns') + v('puntReturnTouchdowns') + v('interceptionTouchdowns') + v('defensiveTouchdowns');
+  if(stat === 'rushRecYards') return v('rushingYards') + v('receivingYards');
+  return v(stat);
+}
+function legLabel(l){
+  if(l.kind === 'plus') return `${l.player} ${l.n}+ ${STATS[l.stat] || l.stat}`;
+  if(l.kind === 'prop') return `${l.player} ${l.dir === 'under' ? 'Under' : 'Over'} ${l.line} ${STATS[l.stat] || l.stat}`;
+  if(l.kind === 'td') return `${l.player} anytime touchdown`;
+  if(l.kind === 'win') return `${nick(l.team)} to win`;
+  if(l.kind === 'line') return `${nick(l.team)} ${l.line > 0 ? '+' : ''}${l.line}`;
+  if(l.kind === 'total') return `${l.dir === 'under' ? 'Under' : 'Over'} ${l.line} total points`;
+  return 'Leg';
+}
+// st: pre | live | won | lost
+function legResult(l, g, box){
+  const state = g ? g.state : 'pre';
+  const post = state === 'post', pre = !g || state === 'pre';
+  const r = (st, v, pct, txt) => ({ st, v, pct: Math.max(0, Math.min(100, pct)), txt });
+  if(l.kind === 'win' || l.kind === 'line' || l.kind === 'total'){
+    if(pre) return r('pre', '–', 0, g ? 'Not started' : 'Game not found this week');
+    const hs = +g.hs || 0, as = +g.as || 0, mine = l.team === g.h ? hs : as, other = l.team === g.h ? as : hs;
+    if(l.kind === 'total'){
+      const t = hs + as, over = l.dir !== 'under', line = +l.line;
+      const st = over ? (t > line ? 'won' : post ? 'lost' : 'live') : (t > line ? 'lost' : post ? 'won' : 'live');
+      return r(st, t, t / line * 100, `${t} points so far · ${g.detail || ''}`);
+    }
+    const m = mine + (l.kind === 'line' ? +l.line : 0) - other;
+    const st = post ? (m > 0 ? 'won' : 'lost') : 'live';
+    return r(st, (m > 0 ? '+' : '') + (Math.round(m * 10) / 10), m > 0 ? 100 : 30, `${nick(g.a)} ${g.as} @ ${nick(g.h)} ${g.hs} · ${post ? 'Final' : g.detail || ''}`);
+  }
+  if(pre) return r('pre', '–', 0, g ? 'Not started' : 'Game not found this week');
+  const stat = l.kind === 'td' ? 'touchdowns' : l.stat;
+  const v = statOf(box, l.player, stat);
+  if(v == null) return r('live', '…', 0, 'Waiting for stats');
+  if(l.kind === 'td') return r(v >= 1 ? 'won' : post ? 'lost' : 'live', v, v >= 1 ? 100 : 0, v >= 1 ? 'Scored' : post ? 'No touchdown' : 'Yet to score');
+  if(l.kind === 'plus'){
+    const n = +l.n;
+    return r(v >= n ? 'won' : post ? 'lost' : 'live', v, v / n * 100, v >= n ? 'Landed' : `${n - v} to go`);
+  }
+  const line = +l.line;
+  if(l.dir === 'under') return r(v > line ? 'lost' : post ? 'won' : 'live', v, v / line * 100, v > line ? 'Gone over' : `${Math.round((line - v) * 10) / 10} under the line`);
+  return r(v > line ? 'won' : post ? 'lost' : 'live', v, v / line * 100, v > line ? 'Landed' : `${Math.round((line - v) * 10) / 10} to go`);
+}
+function betResult(b){
+  const g = shown ? findGame(shown.glist, b) : null;
+  const box = g && shown.box ? shown.box[g.id] : null;
+  const legs = b.legs.map(l => legResult(l, g, box));
+  const st = legs.some(x => x.st === 'lost') ? 'lost' : legs.length && legs.every(x => x.st === 'won') ? 'won' : legs.some(x => x.st === 'live' || x.st === 'won') ? 'live' : 'pre';
+  return { g, legs, st };
+}
+function renderBets(){
+  $('#betsBox').classList.toggle('none', !bets.length);
+  if(!shown) return;
+  let html = '', settled = 0;
+  for(const b of bets){
+    const r = betResult(b);
+    if(r.st === 'won' || r.st === 'lost') settled++;
+    const won = r.legs.filter(x => x.st === 'won').length;
+    const pill = { pre: 'Not started', live: `Live · ${won}/${b.legs.length}`, won: 'Won', lost: 'Lost' }[r.st];
+    const game = r.g ? `${nick(r.g.a)} @ ${nick(r.g.h)}` : `${nick(b.a)} @ ${nick(b.h)}`;
+    html += `<div class="bet ${r.st}"><div class="bh"><b>${esc(b.title || 'Bet')}</b><span class="pill ${r.st}">${esc(pill)}</span></div>
+      <div class="bsub">${esc(game)}${b.stake ? ` · Stake $${esc(b.stake)}` : ''}${b.ret ? ` · Returns $${esc(b.ret)}` : ''}</div>`;
+    b.legs.forEach((l, i) => {
+      const x = r.legs[i], key = b.id + ':' + i;
+      if(legPrev[key] && legPrev[key] !== x.st && (x.st === 'won' || x.st === 'lost')){
+        legFlash[key] = Date.now();
+        events.unshift({ who: x.st === 'won' ? 'me' : 'op', name: (x.st === 'won' ? '✓ ' : '✗ ') + legLabel(l), d: 0, bet: true }); events = events.slice(0, 10);
+      }
+      legPrev[key] = x.st;
+      const fl = Date.now() - (legFlash[key] || 0) < 2500 ? ' flash' : '';
+      const icon = { pre: '○', live: '●', won: '✓', lost: '✗' }[x.st];
+      html += `<div class="leg ${x.st}${fl}"><span class="ic">${icon}</span><span><div class="ln">${esc(legLabel(l))}</div><div class="ls">${esc(x.txt)}</div><div class="lp"><i style="width:${x.pct}%"></i></div></span><span class="lv">${esc(x.v)}</span></div>`;
+    });
+    html += `<div class="bact"><button type="button" data-edit="${esc(b.id)}">Edit</button><button type="button" data-del="${esc(b.id)}">Delete</button></div></div>`;
+  }
+  $('#betList').innerHTML = html;
+  $('#betClear').hidden = !settled;
+  $('#betSum').textContent = bets.length ? `${bets.length} bet${bets.length > 1 ? 's' : ''}` : '';
+}
+
+/* ---------- reading a bet slip screenshot (on the device, nothing is uploaded) ---------- */
+function loadScript(src){
+  return new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('Could not load the slip reader')); document.head.append(s); });
+}
+async function readSlip(file){
+  if(!window.Tesseract) await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
+  notice('Reading your slip…', 60000);
+  const { data } = await Tesseract.recognize(file, 'eng', { logger: m => { if(m.status === 'recognizing text') notice(`Reading your slip… ${Math.round(m.progress * 100)}%`, 60000); } });
+  notice('Slip read. Check the legs below, then Save.', 8000);
+  return data.text || '';
+}
+const STAT_WORDS = [[/rush(ing)?\s*\+\s*rec(eiving)?\s*(yds|yards)/i, 'rushRecYards'], [/pass(ing)?\s*(tds|touchdowns)/i, 'passingTouchdowns'],
+  [/pass(ing)?\s*(yds|yards)/i, 'passingYards'], [/rush(ing)?\s*(yds|yards)/i, 'rushingYards'], [/rec(eiving)?\s*(yds|yards)/i, 'receivingYards'], [/receptions?/i, 'receptions']];
+const statFrom = t => { for(const [re, k] of STAT_WORDS) if(re.test(t)) return k; return null; };
+const cleanName = t => String(t || '').replace(/@.*$/, '').replace(/[^A-Za-z.'\- ]/g, ' ').replace(/\s+/g, ' ').trim();
+function parseSlip(text){
+  const lines = text.split(/\n+/).map(x => x.trim()).filter(Boolean);
+  const all = lines.join(' ');
+  const d = { id: 'b' + Date.now().toString(36), title: '', stake: '', ret: '', a: '', h: '', legs: [] };
+  // teams in the order they appear: away @ home
+  const hits = [];
+  for(const [ab, full] of Object.entries(TEAMS)){ const i = all.toLowerCase().indexOf(full.toLowerCase()); if(i >= 0) hits.push([i, ab]); }
+  hits.sort((x, y) => x[0] - y[0]);
+  if(hits[0]) d.a = hits[0][1];
+  if(hits[1]) d.h = hits[1][1];
+  const t = /(same\s*game\s*multi|multi|single)?[^\n@]{0,40}@\s*(\d+\.\d{2})/i.exec(all);
+  const kind = /same\s*game\s*multi/i.test(all) ? 'Same Game Multi' : /\bmulti\b/i.test(all) ? 'Multi' : '';
+  const stake = /stake\s*\$?\s*([\d,]+(?:\.\d{2})?)/i.exec(all); if(stake) d.stake = stake[1].replace(/,/g, '');
+  const ret = /returns?\s*\$?\s*([\d,]+(?:\.\d{2})?)/i.exec(all); if(ret) d.ret = ret[1].replace(/,/g, '');
+  lines.forEach((ln, i) => {
+    const prev = lines[i - 1] || '', next = (lines[i + 1] || '') + ' ' + (lines[i + 2] || '');
+    let m;
+    if((m = /(\d+)\s*\+\s*(receptions?|rec(eiving)?\s*(yds|yards)|rush(ing)?\s*(yds|yards)|pass(ing)?\s*(yds|yards|tds|touchdowns)|rush(ing)?\s*\+\s*rec\S*\s*(yds|yards))/i.exec(ln))){
+      const before = cleanName(ln.slice(0, m.index));
+      d.legs.push({ kind: 'plus', player: before.split(' ').length >= 2 ? before : cleanName(prev), n: +m[1], stat: statFrom(m[2]) || 'receptions' });
+    }else if((m = /^(.+?)\s+(over|under)\s*\(?\s*(\d+(?:\.\d+)?)\s*\)?/i.exec(ln)) && cleanName(m[1]).split(' ').length >= 2){
+      d.legs.push({ kind: 'prop', player: cleanName(m[1]), dir: m[2].toLowerCase(), line: +m[3], stat: statFrom(ln + ' ' + next) || 'passingYards' });
+    }else if(/any\s*time\s*(touchdown|td)/i.test(ln)){
+      const before = cleanName(ln.replace(/any\s*time.*$/i, ''));
+      d.legs.push({ kind: 'td', player: before.split(' ').length >= 2 ? before : cleanName(prev) });
+      if(!kind && (m = /@\s*(\d+\.\d{2})/.exec(prev + ' ' + ln))) d.title = `Anytime TD @ ${m[1]}`;
+    }
+  });
+  if(!d.title) d.title = kind ? `${kind}${t ? ' @ ' + t[2] : ''}` : (t ? `Bet @ ${t[2]}` : 'Bet');
+  if(!d.legs.length) d.legs.push({ kind: 'plus', player: '', n: 1, stat: 'receptions' });
+  return d;
+}
+
+/* ---------- bet editor: check what was read, fix anything, save ---------- */
+function gameOptions(sel){
+  const gl = (shown && shown.glist) || [];
+  const opts = gl.map(g => { const v = g.a + '@' + g.h; const when = new Date(g.date).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }); return `<option value="${esc(v)}"${v === sel ? ' selected' : ''}>${esc(nick(g.a))} @ ${esc(nick(g.h))} · ${esc(when)}</option>`; });
+  if(sel && !gl.some(g => g.a + '@' + g.h === sel)) opts.unshift(`<option value="${esc(sel)}" selected>${esc(sel.replace('@', ' @ '))}</option>`);
+  return opts.join('') || '<option value="">No games found</option>';
+}
+const opt = (obj, v) => Object.entries(obj).map(([k, n]) => `<option value="${esc(k)}"${k === v ? ' selected' : ''}>${esc(n)}</option>`).join('');
+function renderEditor(){
+  if(!draft){ $('#betEditor').innerHTML = ''; return; }
+  const game = draft.a && draft.h ? draft.a + '@' + draft.h : '';
+  const [ga, gh] = (game || '@').split('@');
+  const teamOpts = v => [ga, gh].filter(Boolean).map(t => `<option value="${esc(t)}"${t === v ? ' selected' : ''}>${esc(nick(t))}</option>`).join('');
+  const legs = draft.legs.map((l, i) => {
+    let f = `<label>Bet type<select data-f="kind" data-i="${i}">${opt(KINDS, l.kind)}</select></label>`;
+    if(['plus', 'prop', 'td'].includes(l.kind)) f += `<label>Player<input data-f="player" data-i="${i}" value="${esc(l.player || '')}" autocomplete="off"></label>`;
+    if(l.kind === 'plus') f += `<label>At least<input data-f="n" data-i="${i}" type="number" inputmode="numeric" min="1" value="${esc(l.n ?? 1)}"></label>`;
+    if(['plus', 'prop'].includes(l.kind)) f += `<label>Stat<select data-f="stat" data-i="${i}">${opt(Object.fromEntries(Object.entries(STATS).filter(([k]) => k !== 'touchdowns')), l.stat)}</select></label>`;
+    if(['prop', 'total'].includes(l.kind)) f += `<label>Over or under<select data-f="dir" data-i="${i}">${opt({ over: 'Over', under: 'Under' }, l.dir || 'over')}</select></label>`;
+    if(['prop', 'line', 'total'].includes(l.kind)) f += `<label>${l.kind === 'line' ? 'Line (e.g. -3.5)' : 'Line (e.g. 260.5)'}<input data-f="line" data-i="${i}" type="number" inputmode="decimal" step="0.5" value="${esc(l.line ?? '')}"></label>`;
+    if(['win', 'line'].includes(l.kind)) f += `<label>Team<select data-f="team" data-i="${i}">${teamOpts(l.team)}</select></label>`;
+    return `<div class="legbox"><div class="row">${f}</div><button type="button" class="rm" data-rm="${i}">Remove leg</button></div>`;
+  }).join('');
+  $('#betEditor').innerHTML = `<div class="bedit"><h3>${draft.editing ? 'Edit bet' : 'Check your bet'}</h3>
+    <p class="hint">${draft.fromShot ? 'Read from your screenshot. Check every leg, especially numbers, then Save.' : 'Add each leg of the bet.'}</p>
+    <div class="row"><label>Name<input data-b="title" value="${esc(draft.title)}"></label>
+      <label>Game<select data-b="game">${gameOptions(game)}</select></label>
+      <label>Stake ($)<input data-b="stake" type="number" inputmode="decimal" step="0.01" value="${esc(draft.stake)}"></label>
+      <label>Returns ($)<input data-b="ret" type="number" inputmode="decimal" step="0.01" value="${esc(draft.ret)}"></label></div>
+    ${legs}
+    <div class="bact"><button type="button" class="btn go" data-save>Save bet</button><button type="button" data-addleg>Add leg</button><button type="button" data-cancel>Cancel</button></div></div>`;
+  if(!game){ const first = (shown && shown.glist && shown.glist[0]); if(first){ draft.a = first.a; draft.h = first.h; renderEditor(); } }
+}
+function readEditor(){
+  if(!draft) return;
+  for(const el of $('#betEditor').querySelectorAll('[data-b]')){
+    if(el.dataset.b === 'game'){ const [a, h] = el.value.split('@'); draft.a = a || ''; draft.h = h || ''; }
+    else draft[el.dataset.b] = el.value.trim();
+  }
+  for(const el of $('#betEditor').querySelectorAll('[data-f]')){
+    const l = draft.legs[+el.dataset.i], f = el.dataset.f;
+    l[f] = ['n', 'line'].includes(f) ? (el.value === '' ? '' : +el.value) : el.value.trim();
+  }
+}
+$('#betEditor').addEventListener('change', e => { if(e.target.dataset.f === 'kind' || e.target.dataset.b === 'game'){ readEditor(); renderEditor(); } });
+$('#betEditor').addEventListener('click', e => {
+  const t = e.target.closest('button'); if(!t) return;
+  readEditor();
+  if(t.hasAttribute('data-cancel')){ draft = null; renderEditor(); return; }
+  if(t.hasAttribute('data-addleg')){ draft.legs.push({ kind: 'plus', player: '', n: 1, stat: 'receptions', team: draft.a }); renderEditor(); return; }
+  if(t.dataset.rm != null){ draft.legs.splice(+t.dataset.rm, 1); renderEditor(); return; }
+  if(t.hasAttribute('data-save')){
+    const bad = draft.legs.find(l => (['plus', 'prop', 'td'].includes(l.kind) && !l.player) || (['prop', 'line', 'total'].includes(l.kind) && l.line === '') || (['win', 'line'].includes(l.kind) && !l.team));
+    if(!draft.legs.length || bad){ notice('Fill in every leg before saving (player, line or team).', 6000); return; }
+    for(const l of draft.legs){ if(['win', 'line'].includes(l.kind) && ![draft.a, draft.h].includes(l.team)) l.team = draft.a; }
+    const b = { id: draft.id, title: draft.title || 'Bet', stake: draft.stake, ret: draft.ret, a: draft.a, h: draft.h, legs: draft.legs, added: draft.added || Date.now() };
+    const i = bets.findIndex(x => x.id === b.id);
+    if(i >= 0) bets[i] = b; else bets.push(b);
+    saveBets(); draft = null; renderEditor(); tickHTML = ''; render();
+    notice('Bet saved. It updates live once the game starts.', 6000);
+  }
+});
+$('#betShot').addEventListener('change', async e => {
+  const f = e.target.files && e.target.files[0]; e.target.value = '';
+  if(!f) return;
+  try{ draft = { ...parseSlip(await readSlip(f)), fromShot: true }; }
+  catch(err){ notice((err.message || 'Could not read that screenshot') + '. You can add it manually instead.', 8000); draft = { ...parseSlip(''), title: 'Bet' }; }
+  renderEditor(); $('#betEditor').scrollIntoView({ behavior: 'smooth', block: 'start' });
+});
+$('#betManual').addEventListener('click', () => { draft = { ...parseSlip(''), title: 'Bet' }; renderEditor(); });
+$('#betList').addEventListener('click', e => {
+  const t = e.target.closest('button'); if(!t) return;
+  if(t.dataset.del){ bets = bets.filter(b => b.id !== t.dataset.del); saveBets(); tickHTML = ''; render(); }
+  if(t.dataset.edit){ const b = bets.find(x => x.id === t.dataset.edit); if(b){ draft = JSON.parse(JSON.stringify({ ...b, editing: true })); renderEditor(); $('#betEditor').scrollIntoView({ behavior: 'smooth', block: 'start' }); } }
+});
+$('#betClear').addEventListener('click', () => { bets = bets.filter(b => { const s = betResult(b).st; return s !== 'won' && s !== 'lost'; }); saveBets(); tickHTML = ''; render(); });
+addEventListener('storage', e => { if(e.key === 'slv:bets'){ bets = store.get('bets', []); tickHTML = ''; render(); } });
+
 /* ---------- floating score: drawn on a canvas, played as a muted video, popped into picture-in-picture ----------
    iPhone/iPad Safari, Chrome on Android and desktop browsers all float a picture-in-picture video over other apps. */
 const pipVid = $('#pipVid'), pipCv = document.createElement('canvas');
@@ -610,7 +928,7 @@ function drawPip(){
   const ev = lid === cfg.league ? events[0] : null;
   if(ev){
     c.font = `600 24px ${ui}`; c.fillStyle = ev.who === 'me' ? '#2ee6a6' : '#ff5d6c';
-    c.fillText(fitText(`${ev.who === 'op' ? 'Opp · ' : ''}${ev.name} ${ev.d > 0 ? '+' : ''}${f1(ev.d)}`, W - 48, 24, 600, ui), 24, 338);
+    c.fillText(fitText(`${ev.who === 'op' && !ev.bet ? 'Opp · ' : ''}${ev.name}${ev.bet ? '' : ' ' + (ev.d > 0 ? '+' : '') + f1(ev.d)}`, W - 48, 24, 600, ui), 24, 338);
   }
 }
 if(canFloat){
@@ -790,12 +1108,13 @@ $('#gameday').addEventListener('click', () => {
 const demo = (() => {
   const P = { '1': ['Josh Allen','QB','BUF'], '2': ['Bijan Robinson','RB','ATL'], '3': ['Jahmyr Gibbs','RB','DET'], '4': ["Ja'Marr Chase",'WR','CIN'], '5': ['Puka Nacua','WR','LAR'], '6': ['Trey McBride','TE','ARI'], '7': ['Nico Collins','WR','HOU'], '8': ['Kyren Williams','RB','LAR'], '9': ['Brandon Aubrey','K','DAL'], '10': ['Chuba Hubbard','RB','CAR'], '11': ['Jameson Williams','WR','DET'],
     '21': ['Lamar Jackson','QB','BAL'], '22': ['Saquon Barkley','RB','PHI'], '23': ['Derrick Henry','RB','BAL'], '24': ['CeeDee Lamb','WR','DAL'], '25': ['Justin Jefferson','WR','MIN'], '26': ['George Kittle','TE','SF'], '27': ['Amon-Ra St. Brown','WR','DET'], '28': ['James Cook','RB','BUF'], '29': ['Cameron Dicker','K','LAC'], '30': ['Rome Odunze','WR','CHI'] };
-  const games = [['BUF','DET','in','Q3 8:12'],['ATL','CIN','in','Q2 1:45'],['LAR','SF','post','Final'],['ARI','HOU','pre',''],['DAL','PHI','pre',''],['BAL','MIN','in','Q4 3:20'],['CAR','LAC','post','Final'],['CHI','KC','pre','']];
+  const games = [['LAC','SF','in','Q2 6:40'],['BUF','DET','in','Q3 8:12'],['ATL','CIN','in','Q2 1:45'],['LAR','SF','post','Final'],['ARI','HOU','pre',''],['DAL','PHI','pre',''],['BAL','MIN','in','Q4 3:20'],['CAR','LAC','post','Final'],['CHI','KC','pre','']];
   const mine = ['1','2','3','4','5','6','7','8','9','PIT'], theirs = ['21','22','23','24','25','26','27','28','29','DEN'];
   const pts = {}; [...mine, ...theirs, '10', '11', '30'].forEach(id => pts[id] = Math.round(Math.random() * 120) / 10);
   ['ARI','HOU','DAL','PHI','CHI','KC'].forEach(t => Object.keys(P).forEach(id => { if(P[id][2] === t) pts[id] = 0; }));
   const mk = (rid, mid, st, extra) => () => ({ roster_id: rid, matchup_id: mid, starters: st, players: [...st, ...extra], starters_points: st.map(i => pts[i]), players_points: { ...pts }, points: st.reduce((a, i) => a + pts[i], 0) });
   const others = [3, 4, 5, 6].map(r => ({ roster_id: r, matchup_id: r < 5 ? 2 : 3, points: Math.round(Math.random() * 600) / 10, starters: [], players: [] }));
+  const box = [['purdy', 'p', 120, 18], ['cmc', 'c', 30, 6], ['cmctd', 't', 0, .35], ['ladd', 'l', 2, .6]];
   const live = id => { const t = P[id] ? P[id][2] : id; const g = games.find(g => g[0] === t || g[1] === t); return g && g[2] === 'in'; };
   return {
     sleeper(p){
@@ -813,9 +1132,21 @@ const demo = (() => {
       }
       return Promise.reject(new Error('demo: ' + p));
     },
+    summary(){
+      // made-up live box score for the SF @ LAC demo game
+      for(const p of box) p[2] = Math.round((p[2] + Math.random() * p[3]) * 10) / 10;
+      const cat = (name, keys, rows) => ({ name, keys, athletes: rows.map(([n, v]) => ({ athlete: { displayName: n }, stats: v.map(String) })) });
+      const g = k => box.find(p => p[0] === k)[2];
+      return Promise.resolve({ boxscore: { players: [
+        { team: { abbreviation: 'SF' }, statistics: [
+          cat('passing', ['completions/passingAttempts', 'passingYards', 'yardsPerPassAttempt', 'passingTouchdowns'], [['Brock Purdy', ['14/22', Math.floor(g('purdy')), '7.1', '1']]]),
+          cat('rushing', ['rushingAttempts', 'rushingYards', 'yardsPerRushAttempt', 'rushingTouchdowns'], [['Christian McCaffrey', ['11', Math.floor(g('cmc')), '4.2', g('cmctd') > 1 ? '1' : '0']]]) ] },
+        { team: { abbreviation: 'LAC' }, statistics: [
+          cat('receiving', ['receptions', 'receivingYards', 'yardsPerReception', 'receivingTouchdowns'], [['Ladd McConkey', [Math.floor(g('ladd')), '48', '12.0', '0']]]) ] } ] } });
+    },
     espn(){
       const soon = Date.now() + 5 * 3600e3;
-      return Promise.resolve({ events: games.map(([h, a, s, d]) => ({ date: new Date(soon).toISOString(), competitions: [{ status: { type: { state: s, shortDetail: d } }, competitors: [{ homeAway: 'home', score: s === 'pre' ? '0' : '17', team: { abbreviation: h } }, { homeAway: 'away', score: s === 'pre' ? '0' : '13', team: { abbreviation: a } }] }] })) });
+      return Promise.resolve({ events: games.map(([h, a, s, d], i) => ({ id: 'd' + i, date: new Date(soon).toISOString(), competitions: [{ status: { type: { state: s, shortDetail: d } }, competitors: [{ homeAway: 'home', score: s === 'pre' ? '0' : '17', team: { abbreviation: h } }, { homeAway: 'away', score: s === 'pre' ? '0' : '13', team: { abbreviation: a } }] }] })) });
     }
   };
 })();
