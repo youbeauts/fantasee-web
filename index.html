@@ -85,7 +85,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
   <p class="err" id="wErr"></p>
   <div class="or">or</div>
   <button class="alt" id="wBets" type="button">I don't use Sleeper: just bets and NFL scores</button>
-  <small>Your username and bets stay on this device.</small>
+  <small>Your username and bets stay on this device. Fantasee only counts visits, anonymously.</small>
 </section>
 <section class="bar" aria-label="Leagues and controls">
   <div class="tabs" id="tabs" role="tablist"></div>
@@ -907,6 +907,7 @@ $('#betEditor').addEventListener('click', e => {
     const b = { id: draft.id, title: draft.title || 'Bet', stake: draft.stake, ret: draft.ret, a: draft.a, h: draft.h, legs: draft.legs, added: draft.added || Date.now() };
     const i = bets.findIndex(x => x.id === b.id);
     if(i >= 0) bets[i] = b; else bets.push(b);
+    track(draft.editing ? 'bet-edited' : draft.fromShot ? 'bet-added-screenshot' : 'bet-added-manual');
     saveBets(); draft = null; renderEditor(); tickHTML = ''; render();
     notice('Bet saved. It updates live once the game starts.', 6000);
   }
@@ -1024,6 +1025,7 @@ if(canFloat){
       if(pipVid.paused) pipVid.play().catch(() => {});
       if(pipVid.requestPictureInPicture && document.pictureInPictureEnabled) await pipVid.requestPictureInPicture();
       else pipVid.webkitSetPresentationMode('picture-in-picture');
+      track('float-score');
     }catch(e){ notice('Could not float the score: ' + (e.message || e)); }
     sync();
   });
@@ -1089,11 +1091,13 @@ $('#wForm').addEventListener('submit', e => {
   e.preventDefault();
   const v = $('#wUser').value.trim().replace(/^@/, '');
   if(!v){ $('#wErr').textContent = 'Type your Sleeper username, or use bets and NFL scores only.'; return; }
+  track('welcome-sleeper');
   cfg.user = v; cfg.mode = 'sleeper'; store.set('user', v); store.set('mode', 'sleeper'); store.set('league', null); cfg.league = null;
   ctx = {}; leagues = []; snaps = []; shown = null; events = [];
   $('#wErr').textContent = ''; setStat('Finding your leagues…'); boot();
 });
 $('#wBets').addEventListener('click', () => {
+  track('welcome-bets-only');
   cfg.user = null; cfg.mode = 'bets'; store.set('user', null); store.set('mode', 'bets');
   ctx = {}; leagues = []; snaps = []; shown = null; events = []; boot();
 });
@@ -1144,7 +1148,7 @@ async function popOut(mode){
     return true;
   }catch(e){ notice('Could not pop out: ' + e.message); return false; }
 }
-$('#pip').addEventListener('click', () => popOut('compact'));
+$('#pip').addEventListener('click', () => { track('pop-out'); popOut('compact'); });
 $('#pipT').addEventListener('click', () => popOut('tickeronly'));
 $('#pipB').addEventListener('click', () => popOut('boardonly'));
 // Android app: one button starts or stops the floating bubble
@@ -1156,7 +1160,7 @@ function syncFloat(){
   $('#floatA').classList.toggle('stop', on);
 }
 $('#floatA').addEventListener('click', () => {
-  try{ if(floating()) FantaseeAndroid.stopFloat(); else FantaseeAndroid.startFloat(); }
+  try{ if(floating()) FantaseeAndroid.stopFloat(); else { track('float-bubble'); FantaseeAndroid.startFloat(); } }
   catch(e){ notice('Could not change the floating bubble: ' + e.message); }
   setTimeout(syncFloat, 600);
 });
@@ -1177,6 +1181,7 @@ function openWin(kind){
 $('#gameday').addEventListener('click', () => {
   // the pop-out must be asked for first, while Chrome still counts this as a click;
   // the ticker window then opens under the "always allow pop-ups" permission
+  track('game-day');
   const pip = popOut('compact noticker');
   const tw = openWin('ticker');
   pip.then(ok => {
@@ -1243,6 +1248,23 @@ const demo = (() => {
     }
   };
 })();
+
+/* ---------- anonymous visit counts (GoatCounter, no cookies) ----------
+   Only a fixed page name is sent (web / android-app / windows-app) and feature names below.
+   Never usernames, teams, leagues or bets. Demo mode isn't counted. */
+const COUNT_WHERE = window.FantaseeAndroid ? 'android-app' : (window.fantasee && window.fantasee.desktop) ? 'windows-app'
+  : location.hostname === 'youbeauts.github.io' ? 'web' : null;
+function track(name){
+  try{ if(window.goatcounter && window.goatcounter.count) window.goatcounter.count({ path: 'feature/' + name, title: name, event: true }); }catch{}
+}
+if(COUNT_WHERE && !DEMO){
+  window.goatcounter = { no_onload: true, allow_local: true };
+  const gc = document.createElement('script');
+  gc.async = true; gc.src = 'https://gc.zgo.at/count.js';
+  gc.dataset.goatcounter = 'https://youbeauts.goatcounter.com/count';
+  gc.onload = () => { try{ window.goatcounter.count({ path: '/' + COUNT_WHERE + (leagueOnly ? '/league-link' : ''), title: 'Fantasee ' + COUNT_WHERE }); }catch{} };
+  document.head.append(gc);
+}
 
 boot();
 }
