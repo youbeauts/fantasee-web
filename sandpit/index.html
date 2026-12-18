@@ -258,6 +258,19 @@ details[open] summary h2::after{content:'Hide'}
 .compact .pn{font-size:14px}
 .compact .pg{font-size:11px}
 .compact .bet{padding:8px 10px}
+/* floating card that's wide and short (landscape): score on the left, everything else scrolls on the right */
+.wide body{overflow:hidden}
+.wide #app{display:grid;grid-template-columns:minmax(0,46%) minmax(0,1fr);gap:10px;height:100vh;padding:8px!important;overflow:hidden;max-width:none}
+.wide .cardL,.wide .cardR{overflow-y:auto;min-height:0;scrollbar-width:none}
+.wide .cardL::-webkit-scrollbar,.wide .cardR::-webkit-scrollbar{display:none}
+.wide .cardR>:not(style):first-of-type,.wide .cardR>.feed{margin-top:0}
+.wide .pts{font-size:34px}
+.wide .score{padding:8px 10px}
+.wide .side .tn{font-size:13px}
+.wide .side .left{font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wide .mtxt{font-size:14px}
+.wide .tabs{flex-wrap:nowrap}
+.wide .tab{min-height:28px;padding:3px 9px;font-size:12px}
 /* ticker */
 #app{padding-bottom:64px}
 .ticker{position:fixed;left:0;right:0;bottom:0;height:44px;background:#05080e;border-top:2px solid var(--win);overflow:hidden;display:flex;align-items:center;z-index:5}
@@ -1188,6 +1201,30 @@ $('#betList').addEventListener('click', e => {
 });
 $('#betClear').addEventListener('click', () => { bets = bets.filter(b => { const s = betResult(b).st; return s !== 'won' && s !== 'lost'; }); saveBets(); tickHTML = ''; render(); });
 addEventListener('storage', e => { if(e.key === 'slv:bets'){ bets = store.get('bets', []); tickHTML = ''; render(); } });
+
+/* ---------- floating card (Android bubble / Windows card): side by side when wide and short ---------- */
+if(qs.has('card')){
+  const L = document.createElement('div'), R = document.createElement('div');
+  L.className = 'cardL'; R.className = 'cardR';
+  let order = null;
+  const layoutCard = () => {
+    const want = innerWidth / innerHeight > 1.45 && innerWidth >= 460;
+    const root = document.documentElement;
+    if(want && !root.classList.contains('wide')){
+      order = [...app.children];
+      for(const el of order){
+        if(el.matches('.bar, .status, #score, #pickBox') || (el.tagName === 'STYLE' && L.childElementCount < 0)) L.append(el);
+        else if(!el.matches('.ticker, #fx, #hype')) R.append(el);
+      }
+      app.append(L, R); root.classList.add('wide');
+    }else if(!want && root.classList.contains('wide') && order){
+      for(const el of order) app.append(el);
+      L.remove(); R.remove(); root.classList.remove('wide');
+    }
+  };
+  addEventListener('resize', layoutCard);
+  layoutCard();
+}
 
 /* ---------- floating score: drawn on a canvas, played as a muted video, popped into picture-in-picture ----------
    iPhone/iPad Safari, Chrome on Android and desktop browsers all float a picture-in-picture video over other apps. */
