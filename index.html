@@ -183,6 +183,8 @@ details[open] summary h2::after{content:'Hide'}
 .bedit .legbox{border:1px solid var(--line);border-radius:10px;padding:8px;display:grid;gap:8px}
 .bedit .legbox .rm{justify-self:end;min-height:32px;padding:4px 10px;font-size:13px;color:var(--lose)}
 .bedit .hint{font-size:12px;color:var(--dim);margin:0}
+.bedit label.multi{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--ink)}
+.bedit label.multi input{width:22px;height:22px;min-height:0}
 .compact #betAdd,.compact #betEditor,.compact .bet .bact{display:none}
 .compact .bets.none{display:none}
 .compact .leg .lv{font-size:17px}
@@ -716,7 +718,7 @@ let legPrev = {}, legFlash = {}, draft = null;
 const saveBets = () => store.set('bets', bets);
 const STATS = { receptions: 'Receptions', receivingYards: 'Receiving yds', rushingYards: 'Rushing yds', passingYards: 'Passing yds',
   passingTouchdowns: 'Passing TDs', rushRecYards: 'Rush + rec yds', touchdowns: 'Touchdowns' };
-const KINDS = { plus: 'Player N+ (e.g. 5+ receptions)', prop: 'Player over / under', td: 'Anytime touchdown', win: 'Team to win (head to head)', line: 'Line (handicap)', total: 'Total points over / under' };
+const KINDS = { plus: 'Player N+ (e.g. 5+ receptions)', prop: 'Player over / under', td: 'Anytime touchdown', win: 'Team to win (head to head)', line: 'Line (handicap)', total: 'Total points over / under', tdtotal: 'Total touchdowns over / under' };
 const TEAMS = { ARI: 'Arizona Cardinals', ATL: 'Atlanta Falcons', BAL: 'Baltimore Ravens', BUF: 'Buffalo Bills', CAR: 'Carolina Panthers', CHI: 'Chicago Bears',
   CIN: 'Cincinnati Bengals', CLE: 'Cleveland Browns', DAL: 'Dallas Cowboys', DEN: 'Denver Broncos', DET: 'Detroit Lions', GB: 'Green Bay Packers',
   HOU: 'Houston Texans', IND: 'Indianapolis Colts', JAX: 'Jacksonville Jaguars', KC: 'Kansas City Chiefs', LAC: 'Los Angeles Chargers', LAR: 'Los Angeles Rams',
@@ -728,10 +730,18 @@ const norm = n => String(n || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '
 const findGame = (gl, b) => (gl || []).find(g => g.a === b.a && g.h === b.h) || (gl || []).find(g => [g.a, g.h].includes(b.a) && [g.a, g.h].includes(b.h));
 const boxCache = {};   // final box scores never change, so they are kept
 
+// a leg's game: its own for a multi across games, otherwise the bet's
+const legGame = (b, l) => b.multi && l.a && l.h ? l : b;
+function totalTDs(box){
+  if(!box) return 0;
+  let t = 0;
+  for(const o of Object.values(box)) t += (o.rushingTouchdowns || 0) + (o.receivingTouchdowns || 0) + (o.kickReturnTouchdowns || 0) + (o.puntReturnTouchdowns || 0) + (o.interceptionTouchdowns || 0) + (o.defensiveTouchdowns || 0);
+  return t;
+}
 async function betBoxes(glist){
   const out = {};
   const ids = new Set();
-  for(const b of bets){ const g = findGame(glist, b); if(g && g.id && g.state !== 'pre') ids.add(g.id); }
+  for(const b of bets) for(const l of b.legs){ const g = findGame(glist, legGame(b, l)); if(g && g.id && g.state !== 'pre') ids.add(g.id); }
   await Promise.all([...ids].map(async id => {
     const g = glist.find(x => x.id === id);
     if(boxCache[id] && (boxCache[id].final || Date.now() - boxCache[id].at < 15000)){ out[id] = boxCache[id].p; return; }
@@ -780,6 +790,7 @@ function legLabel(l){
   if(l.kind === 'win') return `${nick(l.team)} to win`;
   if(l.kind === 'line') return `${nick(l.team)} ${l.line > 0 ? '+' : ''}${l.line}`;
   if(l.kind === 'total') return `${l.dir === 'under' ? 'Under' : 'Over'} ${l.line} total points`;
+  if(l.kind === 'tdtotal') return `${l.dir === 'under' ? 'Under' : 'Over'} ${l.line} total touchdowns`;
   return 'Leg';
 }
 // st: pre | live | won | lost
@@ -800,6 +811,11 @@ function legResult(l, g, box){
     return r(st, (m > 0 ? '+' : '') + (Math.round(m * 10) / 10), m > 0 ? 100 : 30, `${nick(g.a)} ${g.as} @ ${nick(g.h)} ${g.hs} · ${post ? 'Final' : g.detail || ''}`);
   }
   if(pre) return r('pre', '–', 0, g ? 'Not started' : 'Game not found this week');
+  if(l.kind === 'tdtotal'){
+    const t = totalTDs(box), over = l.dir !== 'under', line = +l.line;
+    const st = over ? (t > line ? 'won' : post ? 'lost' : 'live') : (t > line ? 'lost' : post ? 'won' : 'live');
+    return r(st, t, t / line * 100, `${t} touchdowns so far · ${post ? 'Final' : g.detail || ''}`);
+  }
   const stat = l.kind === 'td' ? 'touchdowns' : l.stat;
   const v = statOf(box, l.player, stat);
   if(v == null) return r('live', '…', 0, 'Waiting for stats');
@@ -813,11 +829,12 @@ function legResult(l, g, box){
   return r(v > line ? 'won' : post ? 'lost' : 'live', v, v / line * 100, v > line ? 'Landed' : `${Math.round((line - v) * 10) / 10} to go`);
 }
 function betResult(b){
-  const g = shown ? findGame(shown.glist, b) : null;
-  const box = g && shown.box ? shown.box[g.id] : null;
-  const legs = b.legs.map(l => legResult(l, g, box));
+  const gOf = l => shown ? findGame(shown.glist, legGame(b, l)) : null;
+  const games = b.legs.map(gOf);
+  const legs = b.legs.map((l, i) => legResult(l, games[i], games[i] && shown.box ? shown.box[games[i].id] : null));
+  const g = games[0] || null;
   const st = legs.some(x => x.st === 'lost') ? 'lost' : legs.length && legs.every(x => x.st === 'won') ? 'won' : legs.some(x => x.st === 'live' || x.st === 'won') ? 'live' : 'pre';
-  return { g, legs, st };
+  return { g, games, legs, st };
 }
 function renderBets(){
   $('#betsBox').classList.toggle('none', !bets.length);
@@ -828,7 +845,8 @@ function renderBets(){
     if(r.st === 'won' || r.st === 'lost') settled++;
     const won = r.legs.filter(x => x.st === 'won').length;
     const pill = { pre: 'Not started', live: `Live · ${won}/${b.legs.length}`, won: 'Won', lost: 'Lost' }[r.st];
-    const game = r.g ? `${nick(r.g.a)} @ ${nick(r.g.h)}` : `${nick(b.a)} @ ${nick(b.h)}`;
+    const nGames = b.multi ? new Set(b.legs.map(l => legGame(b, l).a + '@' + legGame(b, l).h)).size : 1;
+    const game = nGames > 1 ? `Multi across ${nGames} games` : r.g ? `${nick(r.g.a)} @ ${nick(r.g.h)}` : `${nick(b.a)} @ ${nick(b.h)}`;
     html += `<div class="bet ${r.st}"><div class="bh"><b>${esc(b.title || 'Bet')}</b><span class="pill ${r.st}">${esc(pill)}</span></div>
       <div class="bsub">${esc(game)}${b.stake ? ` · Stake $${esc(b.stake)}` : ''}${b.ret ? ` · Returns $${esc(b.ret)}` : ''}</div>`;
     b.legs.forEach((l, i) => {
@@ -841,7 +859,7 @@ function renderBets(){
       legPrev[key] = x.st;
       const fl = Date.now() - (legFlash[key] || 0) < 2500 ? ' flash' : '';
       const icon = { pre: '○', live: '●', won: '✓', lost: '✗' }[x.st];
-      html += `<div class="leg ${x.st}${fl}"><span class="ic">${icon}</span><span><div class="ln">${esc(legLabel(l))}</div><div class="ls">${esc(x.txt)}</div><div class="lp"><i style="width:${x.pct}%"></i></div></span><span class="lv">${esc(x.v)}</span></div>`;
+      html += `<div class="leg ${x.st}${fl}"><span class="ic">${icon}</span><span><div class="ln">${esc(legLabel(l))}</div><div class="ls">${nGames > 1 && !['win', 'line'].includes(l.kind) ? esc(nick(legGame(b, l).a) + ' @ ' + nick(legGame(b, l).h) + ' · ') : ''}${esc(x.txt)}</div><div class="lp"><i style="width:${x.pct}%"></i></div></span><span class="lv">${esc(x.v)}</span></div>`;
     });
     html += `<div class="bact"><button type="button" data-edit="${esc(b.id)}">Edit</button><button type="button" data-del="${esc(b.id)}">Delete</button></div></div>`;
   }
@@ -883,6 +901,25 @@ const TEAM_ALIAS = (() => {
   return Object.entries(m).sort((a, b) => b[0].length - a[0].length);
 })();
 const ABBR = { ...Object.fromEntries(Object.keys(TEAMS).map(k => [k, k])), WAS: 'WSH', JAC: 'JAX', LA: 'LAR', KAN: 'KC', GNB: 'GB', SFO: 'SF', TAM: 'TB', NWE: 'NE', NOR: 'NO', LVR: 'LV', ARZ: 'ARI' };
+// every "Team @ Team" (or "v") written on the slip, with where it appears
+function gamePairs(t){
+  const text = String(t || ''), low = ' ' + text.toLowerCase().replace(/[^a-z0-9 ]/g, ' ') + ' ', hits = [], taken = [];
+  for(const [alias, ab] of TEAM_ALIAS){
+    let from = 0, i;
+    while((i = low.indexOf(' ' + alias + ' ', from)) >= 0){
+      from = i + 1;
+      if(taken.some(([s, e]) => i < e && i + alias.length + 2 > s)) continue;
+      taken.push([i, i + alias.length + 2]); hits.push({ s: i, e: i + alias.length, ab });
+    }
+  }
+  hits.sort((a, b) => a.s - b.s);
+  const out = [];
+  for(let k = 0; k + 1 < hits.length; k++){
+    if(hits[k].ab !== hits[k + 1].ab && /^\s*(?:@|v|vs\.?|at)\s*$/i.test(text.slice(hits[k].e, hits[k + 1].s))) out.push({ pos: hits[k].s, a: hits[k].ab, h: hits[k + 1].ab });
+  }
+  for(const m of text.matchAll(/\b([A-Z]{2,3})\s*(?:@|v|vs\.?|at)\s*([A-Z]{2,3})\b/g)) if(ABBR[m[1]] && ABBR[m[2]] && ABBR[m[1]] !== ABBR[m[2]]) out.push({ pos: m.index, a: ABBR[m[1]], h: ABBR[m[2]] });
+  return out.sort((a, b) => a.pos - b.pos);
+}
 function teamsIn(t){
   const low = ' ' + String(t || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ') + ' ', taken = [], out = [];
   for(const [alias, ab] of TEAM_ALIAS){
@@ -922,6 +959,8 @@ function parseSlip(text){
     const t = [...new Set(teamsIn(ln))];
     if(t.length >= 2){ d.a = t[0]; d.h = t[1]; break; }
   }
+  const pairs = gamePairs(all);
+  if(pairs.length){ d.a = pairs[0].a; d.h = pairs[0].h; }
   if(!d.a){
     const tags = [...new Set([...all.matchAll(/\(([A-Z]{2,3})\)/g)].map(x => ABBR[x[1]]).filter(Boolean))];
     const t = tags.length >= 2 ? tags : [...new Set(teamsIn(all))];
@@ -930,10 +969,14 @@ function parseSlip(text){
   // stake, returns, odds and bet type
   const money = '\\$?\\s*([\\d,]+(?:\\.\\d{1,2})?)';
   const stake = new RegExp('\\b(?:stake|wager|bet\\s*amount|risk)\\b\\s*:?\\s*' + money, 'i').exec(all); if(stake) d.stake = stake[1].replace(/,/g, '');
+  // labels side by side with the amounts underneath: "Stake  Potential Returns / $50.00  $437.50"
+  const pairAmt = /\bstake\s+(?:potential\s*)?(?:returns?|payout|collect)\s*\$?\s*([\d,]+(?:\.\d{1,2})?)\s*\$?\s*([\d,]+(?:\.\d{1,2})?)/i.exec(all);
+  if(pairAmt){ d.stake = pairAmt[1].replace(/,/g, ''); d.ret = pairAmt[2].replace(/,/g, ''); }
   const ret = new RegExp('\\b(?:potential\\s*collect|collect|potential\\s*returns?|est(?:imated)?\\.?\\s*returns?|returns?|potential\\s*payout|payout|to\\s*return|potential\\s*winnings|to\\s*win)\\b\\s*:?\\s*' + money, 'i').exec(all); if(ret) d.ret = ret[1].replace(/,/g, '');
   const kind = /same\s*game\s*multi|\bsgm\b/i.test(all) ? 'Same Game Multi' : /bet\s*builder/i.test(all) ? 'Bet Builder' : /same\s*game\s*parlay|\bsgp\b/i.test(all) ? 'Same Game Parlay' : /\bmulti\b/i.test(all) ? 'Multi' : /\bparlay\b/i.test(all) ? 'Parlay' : '';
   const odds = /(?:same\s*game\s*multi|sgm|bet\s*builder|parlay|multi)[^\n@$]{0,30}@\s*\$?(\d+\.\d{2})/i.exec(all) || /\bodds\b\s*:?\s*\$?(\d+\.\d{2})/i.exec(all);
-  const add = l => { const key = [l.kind, norm(l.player || l.team), l.n, l.line, l.dir, l.stat].join('|'); if(!d.legs.some(x => [x.kind, norm(x.player || x.team), x.n, x.line, x.dir, x.stat].join('|') === key)) d.legs.push(l); };
+  let cur = 0;
+  const add = l => { l._line = cur; const key = [l.kind, norm(l.player || l.team), l.n, l.line, l.dir, l.stat].join('|'); if(!d.legs.some(x => [x.kind, norm(x.player || x.team), x.n, x.line, x.dir, x.stat].join('|') === key)) d.legs.push(l); };
   const near = i => [i, i - 1, i + 1, i - 2, i + 2].filter(k => k >= 0 && k < lines.length);
   // the player: on the bet's own line, else a "Stat - Player" line for the same stat right below or above it, else a nearby name
   const nameFor = (i, before, stat) => {
@@ -957,6 +1000,7 @@ function parseSlip(text){
   const TOTAL = /total\s*(?:match\s*)?points|points\s*total|total\s*score|game\s*total/i;
   const H2H = /head\s*to\s*head|\bh2h\b|money\s*line|moneyline|match\s*result|match\s*betting|\bwinner\b|\bto\s*win\b(?!\s*\$)/i;
   lines.forEach((ln, i) => {
+    cur = i;
     let m;
     // N+ props: "5+ Receptions", "Receptions 5+", "Alternate Rushing Yards 100+", "6 or more receptions"
     if((m = new RegExp('(\\d+)\\s*\\+\\s*(' + STAT_SRC + ')', 'i').exec(ln)) || (m = new RegExp('(\\d+)\\s*or\\s*more\\s*(' + STAT_SRC + ')', 'i').exec(ln))){
@@ -988,6 +1032,11 @@ function parseSlip(text){
       add({ kind: 'total', dir: m[1].toLowerCase(), line: +m[2] });
       return;
     }
+    // total touchdowns in the game: "Over 4.5 Touchdowns" under "Total Touchdowns"
+    if((m = /\b(over|under)\b\s*\(?\s*(\d+(?:\.\d+)?)/i.exec(ln)) && (/total\s*(?:match\s*)?(?:tds|touchdowns)/i.test(ln) || (statFrom(ln) === 'touchdowns' && !looksName(ln.slice(0, m.index)) && ctxHas(i, /total\s*(?:tds|touchdowns)/i)))){
+      add({ kind: 'tdtotal', dir: m[1].toLowerCase(), line: +m[2] });
+      return;
+    }
     // player over/under: "Brock Purdy Under (260.5)", "Over 274.5 Passing Yards", "o84.5 rec yds"
     if((m = /\b(over|under)\b\s*\(?\s*(\d+(?:\.\d+)?)/i.exec(ln)) || (m = /\b([ou])\s?(\d+\.\d)\b/i.exec(ln))){
       const dir = /^o/i.test(m[1]) ? 'over' : 'under', player = nameFor(i, ln.slice(0, m.index), statFrom(ln));
@@ -996,6 +1045,7 @@ function parseSlip(text){
       return;
     }
     if(twoTeams(ln)) return;   // the game header isn't a bet
+    if(/\s(?:@|v|vs\.?|at)\s+[A-Za-z]/.test(ln)) return;   // part of a game description wrapped over lines ("Seahawks @ San Francisco"), not a pick
     // line / handicap: "Dallas Cowboys -3.5"
     const teams = teamsIn(ln);
     if(teams.length && (m = /(^|[\s(])([+-]\d{1,2}(?:\.5)?)(?![\d.])/.exec(ln)) && !/[@$]\s*$/.test(ln.slice(0, m.index + m[1].length))){
@@ -1008,6 +1058,19 @@ function parseSlip(text){
       for(const k of [i + 1, i - 1]){ const t = lines[k] && !twoTeams(lines[k]) ? teamsIn(lines[k]) : []; if(t.length){ add({ kind: 'win', team: t[0] }); break; } }
     }
   });
+  // a multi across games: give each leg the game written next to it (after it, else before it)
+  const uniq = new Set(pairs.map(p => p.a + '@' + p.h));
+  const lineStart = []; { let o = 0; for(const l of lines){ lineStart.push(o); o += l.length + 1; } }
+  if(uniq.size >= 2){
+    d.multi = true;
+    d.legs.forEach((l, k) => {
+      const from = lineStart[l._line], to = k + 1 < d.legs.length ? lineStart[d.legs[k + 1]._line] : Infinity;
+      const p = pairs.find(x => x.pos >= from && x.pos < to) || [...pairs].reverse().find(x => x.pos <= from) || pairs[0];
+      l.a = p.a; l.h = p.h;
+    });
+    if(d.legs[0]){ d.a = d.legs[0].a; d.h = d.legs[0].h; }
+  }
+  d.legs.forEach(l => delete l._line);
   const price = odds ? odds[1] : (+d.stake > 0 && +d.ret > +d.stake ? (+d.ret / +d.stake).toFixed(2) : '');
   if(!d.title) d.title = kind ? `${kind}${price ? ' @ ' + price : ''}` : (price ? `Bet @ ${price}` : 'Bet');
   if(!d.legs.length) d.legs.push({ kind: 'plus', player: '', n: 1, stat: 'receptions' });
@@ -1027,15 +1090,16 @@ function renderEditor(){
   if(!draft){ $('#betEditor').innerHTML = ''; return; }
   const game = draft.a && draft.h ? draft.a + '@' + draft.h : '';
   const [ga, gh] = (game || '@').split('@');
-  const teamOpts = v => [ga, gh].filter(Boolean).map(t => `<option value="${esc(t)}"${t === v ? ' selected' : ''}>${esc(nick(t))}</option>`).join('');
+  const teamOpts = (v, l) => (draft.multi && l.a ? [l.a, l.h] : [ga, gh]).filter(Boolean).map(t => `<option value="${esc(t)}"${t === v ? ' selected' : ''}>${esc(nick(t))}</option>`).join('');
   const legs = draft.legs.map((l, i) => {
     let f = `<label>Bet type<select data-f="kind" data-i="${i}">${opt(KINDS, l.kind)}</select></label>`;
+    if(draft.multi) f += `<label>Game<select data-f="game" data-i="${i}">${gameOptions(l.a && l.h ? l.a + '@' + l.h : game)}</select></label>`;
     if(['plus', 'prop', 'td'].includes(l.kind)) f += `<label>Player<input data-f="player" data-i="${i}" value="${esc(l.player || '')}" autocomplete="off"></label>`;
     if(l.kind === 'plus') f += `<label>At least<input data-f="n" data-i="${i}" type="number" inputmode="numeric" min="1" value="${esc(l.n ?? 1)}"></label>`;
     if(['plus', 'prop'].includes(l.kind)) f += `<label>Stat<select data-f="stat" data-i="${i}">${opt(Object.fromEntries(Object.entries(STATS).filter(([k]) => l.kind === 'plus' || k !== 'touchdowns')), l.stat)}</select></label>`;
-    if(['prop', 'total'].includes(l.kind)) f += `<label>Over or under<select data-f="dir" data-i="${i}">${opt({ over: 'Over', under: 'Under' }, l.dir || 'over')}</select></label>`;
-    if(['prop', 'line', 'total'].includes(l.kind)) f += `<label>${l.kind === 'line' ? 'Line (e.g. -3.5)' : 'Line (e.g. 260.5)'}<input data-f="line" data-i="${i}" type="number" inputmode="decimal" step="0.5" value="${esc(l.line ?? '')}"></label>`;
-    if(['win', 'line'].includes(l.kind)) f += `<label>Team<select data-f="team" data-i="${i}">${teamOpts(l.team)}</select></label>`;
+    if(['prop', 'total', 'tdtotal'].includes(l.kind)) f += `<label>Over or under<select data-f="dir" data-i="${i}">${opt({ over: 'Over', under: 'Under' }, l.dir || 'over')}</select></label>`;
+    if(['prop', 'line', 'total', 'tdtotal'].includes(l.kind)) f += `<label>${l.kind === 'line' ? 'Line (e.g. -3.5)' : l.kind === 'tdtotal' ? 'Line (e.g. 4.5)' : 'Line (e.g. 260.5)'}<input data-f="line" data-i="${i}" type="number" inputmode="decimal" step="0.5" value="${esc(l.line ?? '')}"></label>`;
+    if(['win', 'line'].includes(l.kind)) f += `<label>Team<select data-f="team" data-i="${i}">${teamOpts(l.team, l)}</select></label>`;
     return `<div class="legbox"><div class="row">${f}</div><button type="button" class="rm" data-rm="${i}">Remove leg</button></div>`;
   }).join('');
   $('#betEditor').innerHTML = `<div class="bedit"><h3>${draft.editing ? 'Edit bet' : 'Check your bet'}</h3>
@@ -1044,6 +1108,7 @@ function renderEditor(){
       <label>Game<select data-b="game">${gameOptions(game)}</select></label>
       <label>Stake ($)<input data-b="stake" type="number" inputmode="decimal" step="0.01" value="${esc(draft.stake)}"></label>
       <label>Returns ($)<input data-b="ret" type="number" inputmode="decimal" step="0.01" value="${esc(draft.ret)}"></label></div>
+    <label class="multi"><input type="checkbox" data-b="multi"${draft.multi ? ' checked' : ''}> Legs are from different games</label>
     ${legs}
     <div class="bact"><button type="button" class="btn go" data-save>Save bet</button><button type="button" data-addleg>Add leg</button><button type="button" data-cancel>Cancel</button></div></div>`;
   if(!game){ const first = (shown && shown.glist && shown.glist[0]); if(first){ draft.a = first.a; draft.h = first.h; renderEditor(); } }
@@ -1052,25 +1117,38 @@ function readEditor(){
   if(!draft) return;
   for(const el of $('#betEditor').querySelectorAll('[data-b]')){
     if(el.dataset.b === 'game'){ const [a, h] = el.value.split('@'); draft.a = a || ''; draft.h = h || ''; }
+    else if(el.dataset.b === 'multi') draft.multi = el.checked;
     else draft[el.dataset.b] = el.value.trim();
   }
   for(const el of $('#betEditor').querySelectorAll('[data-f]')){
     const l = draft.legs[+el.dataset.i], f = el.dataset.f;
+    if(f === 'game'){ const [a, h] = el.value.split('@'); l.a = a || ''; l.h = h || ''; continue; }
     l[f] = ['n', 'line'].includes(f) ? (el.value === '' ? '' : +el.value) : el.value.trim();
   }
 }
-$('#betEditor').addEventListener('change', e => { if(e.target.dataset.f === 'kind' || e.target.dataset.b === 'game'){ readEditor(); renderEditor(); } });
+$('#betEditor').addEventListener('change', e => {
+  const t = e.target;
+  if(t.dataset.f === 'kind' || t.dataset.f === 'game' || t.dataset.b === 'game' || t.dataset.b === 'multi'){
+    readEditor();
+    if(t.dataset.b === 'multi' && draft.multi) for(const l of draft.legs) if(!l.a){ l.a = draft.a; l.h = draft.h; }
+    renderEditor();
+  }
+});
 $('#betEditor').addEventListener('click', e => {
   const t = e.target.closest('button'); if(!t) return;
   readEditor();
   if(t.hasAttribute('data-cancel')){ draft = null; renderEditor(); return; }
-  if(t.hasAttribute('data-addleg')){ draft.legs.push({ kind: 'plus', player: '', n: 1, stat: 'receptions', team: draft.a }); renderEditor(); return; }
+  if(t.hasAttribute('data-addleg')){ draft.legs.push({ kind: 'plus', player: '', n: 1, stat: 'receptions', team: draft.a, ...(draft.multi ? { a: draft.a, h: draft.h } : {}) }); renderEditor(); return; }
   if(t.dataset.rm != null){ draft.legs.splice(+t.dataset.rm, 1); renderEditor(); return; }
   if(t.hasAttribute('data-save')){
-    const bad = draft.legs.find(l => (['plus', 'prop', 'td'].includes(l.kind) && !l.player) || (['prop', 'line', 'total'].includes(l.kind) && l.line === '') || (['win', 'line'].includes(l.kind) && !l.team));
+    const bad = draft.legs.find(l => (['plus', 'prop', 'td'].includes(l.kind) && !l.player) || (['prop', 'line', 'total', 'tdtotal'].includes(l.kind) && l.line === '') || (['win', 'line'].includes(l.kind) && !l.team));
     if(!draft.legs.length || bad){ notice('Fill in every leg before saving (player, line or team).', 6000); return; }
-    for(const l of draft.legs){ if(['win', 'line'].includes(l.kind) && ![draft.a, draft.h].includes(l.team)) l.team = draft.a; }
-    const b = { id: draft.id, title: draft.title || 'Bet', stake: draft.stake, ret: draft.ret, a: draft.a, h: draft.h, legs: draft.legs, added: draft.added || Date.now() };
+    for(const l of draft.legs){
+      if(!draft.multi){ delete l.a; delete l.h; }
+      const [ta, th] = draft.multi && l.a ? [l.a, l.h] : [draft.a, draft.h];
+      if(['win', 'line'].includes(l.kind) && ![ta, th].includes(l.team)) l.team = ta;
+    }
+    const b = { id: draft.id, title: draft.title || 'Bet', stake: draft.stake, ret: draft.ret, a: draft.a, h: draft.h, multi: !!draft.multi, legs: draft.legs, added: draft.added || Date.now() };
     const i = bets.findIndex(x => x.id === b.id);
     if(i >= 0) bets[i] = b; else bets.push(b);
     track(draft.editing ? 'bet-edited' : draft.fromShot ? 'bet-added-screenshot' : 'bet-added-manual');
