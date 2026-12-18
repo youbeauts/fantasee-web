@@ -920,7 +920,15 @@ function parseSlip(text){
   const odds = /(?:same\s*game\s*multi|sgm|bet\s*builder|parlay|multi)[^\n@$]{0,30}@\s*\$?(\d+\.\d{2})/i.exec(all) || /\bodds\b\s*:?\s*\$?(\d+\.\d{2})/i.exec(all);
   const add = l => { const key = [l.kind, norm(l.player || l.team), l.n, l.line, l.dir, l.stat].join('|'); if(!d.legs.some(x => [x.kind, norm(x.player || x.team), x.n, x.line, x.dir, x.stat].join('|') === key)) d.legs.push(l); };
   const near = i => [i, i - 1, i + 1, i - 2, i + 2].filter(k => k >= 0 && k < lines.length);
-  const nameFor = (i, before) => looksName(before) || looksName(lines[i - 1]) || looksName(lines[i - 2]) || looksName(lines[i + 1]) || '';
+  // the player: on the bet's own line, else a "Stat - Player" line for the same stat right below or above it, else a nearby name
+  const nameFor = (i, before, stat) => {
+    const own = looksName(before); if(own) return own;
+    for(const k of [i + 1, i - 1, i + 2]){
+      const l = lines[k];
+      if(l && /\s-\s/.test(l) && (!stat || statFrom(l) === stat)){ const n = looksName(l); if(n) return n; }
+    }
+    return looksName(lines[i - 1]) || looksName(lines[i - 2]) || looksName(lines[i + 1]) || '';
+  };
   // stat for an over/under: its own line, then a neighbour that names the same player (a "Player - Stat" header first)
   const statFor = (i, player) => {
     if(statFrom(lines[i])) return statFrom(lines[i]);
@@ -937,18 +945,18 @@ function parseSlip(text){
     let m;
     // N+ props: "5+ Receptions", "Receptions 5+", "Alternate Rushing Yards 100+", "6 or more receptions"
     if((m = new RegExp('(\\d+)\\s*\\+\\s*(' + STAT_SRC + ')', 'i').exec(ln)) || (m = new RegExp('(\\d+)\\s*or\\s*more\\s*(' + STAT_SRC + ')', 'i').exec(ln))){
-      const n = +m[1], stat = statFrom(m[2]) || 'receptions', player = nameFor(i, ln.slice(0, m.index));
+      const n = +m[1], stat = statFrom(m[2]) || 'receptions', player = nameFor(i, ln.slice(0, m.index), stat);
       if(stat === 'touchdowns' && n === 1) add({ kind: 'td', player }); else add({ kind: 'plus', player, n, stat });
       return;
     }
     if((m = new RegExp('(' + STAT_SRC + ')\\s*(\\d+)\\s*\\+', 'i').exec(ln))){
-      const n = +m[2], stat = statFrom(m[1]) || 'receptions', player = nameFor(i, ln.slice(0, m.index));
+      const n = +m[2], stat = statFrom(m[1]) || 'receptions', player = nameFor(i, ln.slice(0, m.index), stat);
       if(stat === 'touchdowns' && n === 1) add({ kind: 'td', player }); else add({ kind: 'plus', player, n, stat });
       return;
     }
     // anytime touchdown (first / last touchdown scorer bets aren't tracked)
     if(/(any\s*time|anytime)\b.*\b(td|touchdown)|to\s*score\s*(a|1\+|anytime|any\s*time)?\s*(td|touchdown)|touchdown\s*scorer/i.test(ln) && !/\b(first|1st|last)\b/i.test(ln)){
-      add({ kind: 'td', player: nameFor(i, ln) });
+      add({ kind: 'td', player: nameFor(i, ln, 'touchdowns') });
       if(!kind && (m = /@\s*\$?(\d+\.\d{2})/.exec((lines[i - 1] || '') + ' ' + ln))) d.title = `Anytime TD @ ${m[1]}`;
       return;
     }
@@ -959,7 +967,7 @@ function parseSlip(text){
     }
     // player over/under: "Brock Purdy Under (260.5)", "Over 274.5 Passing Yards", "o84.5 rec yds"
     if((m = /\b(over|under)\b\s*\(?\s*(\d+(?:\.\d+)?)/i.exec(ln)) || (m = /\b([ou])\s?(\d+\.\d)\b/i.exec(ln))){
-      const dir = /^o/i.test(m[1]) ? 'over' : 'under', player = nameFor(i, ln.slice(0, m.index));
+      const dir = /^o/i.test(m[1]) ? 'over' : 'under', player = nameFor(i, ln.slice(0, m.index), statFrom(ln));
       const stat = statFor(i, player);
       if(stat && stat !== 'touchdowns') add({ kind: 'prop', player, dir, line: +m[2], stat });
       return;
