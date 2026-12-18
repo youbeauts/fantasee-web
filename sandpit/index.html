@@ -320,7 +320,7 @@ details[open] summary h2::after{content:'Hide'}
 .srow .acts .rec{background:var(--lose);color:#fff;border-color:var(--lose)}
 .srow .acts .rec.on{animation:pulse 1s infinite}
 </style>
-<div class="hype" id="hype" aria-label="Cheers and jeers"><button class="ch" id="cheerBtn" type="button">CHEER</button><button class="je" id="jeerBtn" type="button">JEER</button><button class="mute" id="muteBtn" type="button">Sound on</button></div>
+<div class="hype" id="hype" aria-label="Cheers and jeers"><button class="ch" id="cheerBtn" type="button">CHEER</button><button class="je" id="jeerBtn" type="button">JEER</button><button class="mute" id="muteBtn" type="button">Sound on</button><button class="mute" id="soundsBtn" type="button">My sounds</button></div>
 <div id="fx" aria-hidden="true"></div>
 <div class="ticker" aria-label="Score ticker"><span class="tag logo-tag" role="img" aria-label="Fantasee"><span class="tmsg"></span></span><div class="tview"><div class="ttrack" id="ttrack"></div></div></div>
 
@@ -1505,6 +1505,7 @@ if(SANDPIT){
   $('#autoHype').addEventListener('change', e => store.set('autoHype', e.target.value));
   const mb = document.getElementById('muteBtn'), syncMute = () => { mb.textContent = hypeMuted ? 'Sound off' : 'Sound on'; };
   syncMute();
+  document.getElementById('soundsBtn').addEventListener('click', () => { const el = $('#mySounds'); if(el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
   mb.addEventListener('click', () => { hypeMuted = !hypeMuted; store.set('hypeMuted', hypeMuted); syncMute(); if(!hypeMuted) ac(); });
   document.getElementById('cheerBtn').addEventListener('click', () => { ac(); hype('cheer'); track('cheer'); });
   document.getElementById('jeerBtn').addEventListener('click', () => { ac(); hype('jeer'); track('jeer'); });
