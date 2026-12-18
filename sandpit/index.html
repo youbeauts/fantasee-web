@@ -763,8 +763,9 @@ function statOf(box, player, stat){
   let o = box[n];
   if(!o){ // fall back to surname + first initial ("C. McCaffrey", typos in a read slip)
     const parts = n.split(' '), last = parts[parts.length - 1], first = (parts[0] || '')[0];
-    const hit = Object.keys(box).filter(k => k.split(' ').pop() === last && (!first || k[0] === first));
-    if(hit.length === 1) o = box[hit[0]];
+    const same = Object.keys(box).filter(k => k.split(' ').pop() === last);
+    const hit = same.filter(k => !first || k[0] === first);
+    if(hit.length === 1) o = box[hit[0]]; else if(same.length === 1) o = box[same[0]];
   }
   if(!o) return 0;   // no stats yet: hasn't touched the ball
   const v = k => o[k] || 0;
@@ -871,7 +872,8 @@ const STAT_LIST = [
   [/\b(?:tds?|touchdowns?)\b/i, 'touchdowns']];
 const STAT_SRC = 'rush(?:ing)?\\s*(?:\\+|&|and)\\s*rec\\S*(?:\\s*(?:yds|yards))?|pass(?:ing)?\\s*(?:yds|yards|tds?|touchdowns?)|rush(?:ing)?\\s*(?:yds|yards)|rec(?:eiving)?\\s*(?:yds|yards)|receptions?|catches|tds?|touchdowns?';
 const statFrom = t => { for(const [re, k] of STAT_LIST) if(re.test(t || '')) return k; return null; };
-const cleanName = t => String(t || '').replace(/@.*$/, '').replace(/[^A-Za-z.'\- ]/g, ' ').replace(/\s-\s/g, ' ').replace(/\s+/g, ' ').trim();
+const cleanName = t => String(t || '').replace(/@.*$/, '').replace(/\([A-Z]{2,3}\)/g, ' ').replace(/\b(?:Ill|lll|IIl|IlI|lII)\b/g, 'III')
+  .replace(/[^A-Za-z.'\- ]/g, ' ').replace(/\s-\s/g, ' ').replace(/\s+/g, ' ').trim();
 // team names as bookies write them: full name, nickname, city shorthand or abbreviation
 const TEAM_ALIAS = (() => {
   const m = {};
@@ -896,8 +898,17 @@ function teamsIn(t){
 const MARKET = /\b(any\s*time|anytime|first|last|to\s*score|score|touchdowns?|tds?|scorer|alternate|alt|player|over|under|total|points|line|handicap|spread|odds|same\s*game|multi|legs?|stake|returns?|receptions?|receiving|rushing|passing|yards|yds|catches|or\s*more|head\s*to\s*head|h2h|to\s*win|win|a)\b/ig;
 function looksName(t){
   const c = cleanName(String(t || '').replace(MARKET, ' '));
-  const w = c.split(' ').filter(Boolean);
-  return w.length >= 2 && w.length <= 4 && w.every(x => /^[A-Z][A-Za-z.'\-]*$/.test(x)) && !teamsIn(c).length ? w.join(' ') : '';
+  const ok = x => /^[A-Z][A-Za-z.'\-]*$/.test(x);
+  // the longest run of name-like words, so stray symbols the reader picks up ("oY", "Q") are ignored
+  let best = [], cur = [];
+  for(const x of c.split(' ').filter(Boolean)){ if(ok(x)) cur.push(x); else { if(cur.length > best.length) best = cur; cur = []; } }
+  if(cur.length > best.length) best = cur;
+  let w = best;
+  if(w.length >= 3 && /^[A-Z]{1,2}$/.test(w[0])) w = w.slice(1);   // a stray "SY" in front of a full name (but keep "DJ Moore")
+  if(w.length < 2 || w.length > 4 || teamsIn(w.join(' ')).length) return '';
+  // surname first in capitals ("MAHOMES Patrick"): put it back the usual way round
+  if(/^[A-Z]{3,}$/.test(w[0]) && !/^[A-Z]+$/.test(w[1])) w = [...w.slice(1), w[0][0] + w[0].slice(1).toLowerCase()];
+  return w.join(' ');
 }
 function parseSlip(text){
   const lines = String(text || '').replace(/[’‘]/g, "'").replace(/[–—]/g, '-').split(/\n+/).map(x => x.trim()).filter(Boolean);
@@ -911,11 +922,15 @@ function parseSlip(text){
     const t = [...new Set(teamsIn(ln))];
     if(t.length >= 2){ d.a = t[0]; d.h = t[1]; break; }
   }
-  if(!d.a){ const t = [...new Set(teamsIn(all))]; d.a = t[0] || ''; d.h = t[1] || ''; }
+  if(!d.a){
+    const tags = [...new Set([...all.matchAll(/\(([A-Z]{2,3})\)/g)].map(x => ABBR[x[1]]).filter(Boolean))];
+    const t = tags.length >= 2 ? tags : [...new Set(teamsIn(all))];
+    d.a = t[0] || ''; d.h = t[1] || '';
+  }
   // stake, returns, odds and bet type
   const money = '\\$?\\s*([\\d,]+(?:\\.\\d{1,2})?)';
   const stake = new RegExp('\\b(?:stake|wager|bet\\s*amount|risk)\\b\\s*:?\\s*' + money, 'i').exec(all); if(stake) d.stake = stake[1].replace(/,/g, '');
-  const ret = new RegExp('\\b(?:potential\\s*returns?|est(?:imated)?\\.?\\s*returns?|returns?|potential\\s*payout|payout|to\\s*return|potential\\s*winnings|to\\s*win)\\b\\s*:?\\s*' + money, 'i').exec(all); if(ret) d.ret = ret[1].replace(/,/g, '');
+  const ret = new RegExp('\\b(?:potential\\s*collect|collect|potential\\s*returns?|est(?:imated)?\\.?\\s*returns?|returns?|potential\\s*payout|payout|to\\s*return|potential\\s*winnings|to\\s*win)\\b\\s*:?\\s*' + money, 'i').exec(all); if(ret) d.ret = ret[1].replace(/,/g, '');
   const kind = /same\s*game\s*multi|\bsgm\b/i.test(all) ? 'Same Game Multi' : /bet\s*builder/i.test(all) ? 'Bet Builder' : /same\s*game\s*parlay|\bsgp\b/i.test(all) ? 'Same Game Parlay' : /\bmulti\b/i.test(all) ? 'Multi' : /\bparlay\b/i.test(all) ? 'Parlay' : '';
   const odds = /(?:same\s*game\s*multi|sgm|bet\s*builder|parlay|multi)[^\n@$]{0,30}@\s*\$?(\d+\.\d{2})/i.exec(all) || /\bodds\b\s*:?\s*\$?(\d+\.\d{2})/i.exec(all);
   const add = l => { const key = [l.kind, norm(l.player || l.team), l.n, l.line, l.dir, l.stat].join('|'); if(!d.legs.some(x => [x.kind, norm(x.player || x.team), x.n, x.line, x.dir, x.stat].join('|') === key)) d.legs.push(l); };
@@ -954,6 +969,14 @@ function parseSlip(text){
       if(stat === 'touchdowns' && n === 1) add({ kind: 'td', player }); else add({ kind: 'plus', player, n, stat });
       return;
     }
+    // "DeVonta Smith 60+ Yards" with the stat on the line below ("DeVonta Smith - Alt Receiving Yds")
+    if((m = /(\d+)\s*\+\s*(?:yards|yds)\b/i.exec(ln))){
+      const player = nameFor(i, ln.slice(0, m.index), null);
+      let stat = statFor(i, player);
+      if(!stat || stat === 'touchdowns' || stat === 'receptions') stat = 'receivingYards';
+      add({ kind: 'plus', player, n: +m[1], stat });
+      return;
+    }
     // anytime touchdown (first / last touchdown scorer bets aren't tracked)
     if(/(any\s*time|anytime)\b.*\b(td|touchdown)|to\s*score\s*(a|1\+|anytime|any\s*time)?\s*(td|touchdown)|touchdown\s*scorer/i.test(ln) && !/\b(first|1st|last)\b/i.test(ln)){
       add({ kind: 'td', player: nameFor(i, ln, 'touchdowns') });
@@ -985,7 +1008,8 @@ function parseSlip(text){
       for(const k of [i + 1, i - 1]){ const t = lines[k] && !twoTeams(lines[k]) ? teamsIn(lines[k]) : []; if(t.length){ add({ kind: 'win', team: t[0] }); break; } }
     }
   });
-  if(!d.title) d.title = kind ? `${kind}${odds ? ' @ ' + odds[1] : ''}` : (odds ? `Bet @ ${odds[1]}` : 'Bet');
+  const price = odds ? odds[1] : (+d.stake > 0 && +d.ret > +d.stake ? (+d.ret / +d.stake).toFixed(2) : '');
+  if(!d.title) d.title = kind ? `${kind}${price ? ' @ ' + price : ''}` : (price ? `Bet @ ${price}` : 'Bet');
   if(!d.legs.length) d.legs.push({ kind: 'plus', player: '', n: 1, stat: 'receptions' });
   return d;
 }
