@@ -188,6 +188,7 @@ details[open] summary h2::after{content:'Hide'}
 .canfloat .fl{display:grid}
 .fl video{width:100%;aspect-ratio:2/1;border-radius:8px;background:#05080e;display:block}
 .fl.mini video{aspect-ratio:5/1}
+.tallmini .fl.mini video{aspect-ratio:43/19}
 .fl .seg{display:flex;margin-bottom:8px;border:1px solid var(--line);border-radius:8px;overflow:hidden}
 .fl .seg button{flex:1;min-height:36px;border:0;border-radius:0;background:var(--bg);color:var(--dim);font-weight:600;width:auto;padding:4px 8px}
 .fl .seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
@@ -1468,13 +1469,17 @@ function drawPipBase(){
     c.fillText(fitText(`${ev.who === 'op' && !ev.bet ? 'Opp · ' : ''}${ev.name}${ev.bet ? '' : ' ' + (ev.d > 0 ? '+' : '') + f1(ev.d)}`, W - 48, 24, 600, ui), 24, 338);
   }
 }
+// Android won't make a floating video wider than about 2.4 : 1 and stretches anything wider,
+// so there the mini strip is drawn on two rows at 860 x 380. iPhone keeps the wide 5 : 1 strip.
+const PIP_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+if(!PIP_IOS) document.documentElement.classList.add('tallmini');
 let pipShape = store.get('pipShape', 'full'), pipMIdx = 0, pipMAt = Date.now(), pipMEv = null, pipMEvAt = 0;
 function drawPipMini(){
   const W = pipCv.width, H = pipCv.height, c = pipCx, num = "'Barlow Condensed', 'Arial Narrow', sans-serif";
   const col = { pre: '#8d99b0', live: '#ffc44d', won: '#2ee6a6', lost: '#ff5d6c' };
   c.fillStyle = '#0e131d'; c.fillRect(0, 0, W, H);
   c.textBaseline = 'middle';
-  const y = H / 2 + 4, PAD = 86;   // the iPhone puts its close and expand buttons in the corners
+  const TALL = H > 300, y = H / 2 + 4, PAD = TALL ? 48 : 86;   // the iPhone puts its close and expand buttons in the corners
   // flash: big plays and settled bet legs
   if(events[0] && events[0] !== pipMEv){ pipMEv = events[0]; if(pipMEv.bet || Math.abs(pipMEv.d) >= 2) pipMEvAt = Date.now(); }
   if(pipMEv && Date.now() - pipMEvAt < 3500){
@@ -1482,7 +1487,7 @@ function drawPipMini(){
     c.fillStyle = good ? '#1d4f45' : '#4a2530'; c.fillRect(0, 0, W, H);
     c.fillStyle = good ? '#2ee6a6' : '#ff5d6c'; c.fillRect(0, 0, 14, H);
     c.fillStyle = '#ffffff';
-    c.fillText(fitText(e.bet ? e.name : (e.who === 'op' ? 'Opp · ' : '') + e.name + ' ' + (e.d > 0 ? '+' : '') + f1(e.d), W - 2 * PAD, 92, 800, num), PAD, y);
+    c.fillText(fitText(e.bet ? e.name : (e.who === 'op' ? 'Opp · ' : '') + e.name + ' ' + (e.d > 0 ? '+' : '') + f1(e.d), W - 2 * PAD, TALL ? 120 : 92, 800, num), PAD, y);
     c.textBaseline = 'alphabetic'; return;
   }
   const items = [];
@@ -1498,6 +1503,7 @@ function drawPipMini(){
   }
   if(Date.now() - pipMAt > 6000){ pipMAt = Date.now(); pipMIdx++; }
   const it = items[pipMIdx % items.length];
+  if(TALL){ drawPipMiniTall(it, W, H, PAD, col, num); c.textBaseline = 'alphabetic'; return; }
   let x = PAD;
   const put = (t, font, color) => { c.font = font; c.fillStyle = color; c.fillText(t, x, y); x += c.measureText(t).width; };
   if(it.b){
@@ -1530,6 +1536,38 @@ function drawPipMini(){
   }
   c.textBaseline = 'alphabetic';
 }
+// two rows: big score on top, margin and players left underneath (or bet name, then a dot per leg)
+function drawPipMiniTall(it, W, H, PAD, col, num){
+  const c = pipCx, y1 = H * 0.38, y2 = H * 0.78;
+  if(it.b){
+    const r = betResult(it.b), won = r.legs.filter(l => l.st === 'won').length;
+    const right = r.st === 'won' ? 'WON' : r.st === 'lost' ? 'LOST' : r.st === 'pre' ? 'Not started' : `${won}/${r.legs.length}`;
+    c.font = `800 92px ${num}`; const rw = c.measureText(right).width;
+    const t = (it.b.title || 'Bet').replace(/same\s*game\s*multi/i, 'SGM').replace(/\s*@.*$/, '') || 'Bet';
+    c.fillStyle = '#eef2f8'; c.fillText(fitText(t, W - 2 * PAD - rw - 30, 120, 800, num), PAD, y1);
+    c.textAlign = 'right'; c.font = `800 92px ${num}`; c.fillStyle = r.st === 'won' || r.st === 'lost' ? col[r.st] : r.st === 'live' ? col.live : '#8d99b0';
+    c.fillText(right, W - PAD, y1); c.textAlign = 'left';
+    const legs = r.legs.slice(0, 12), step = Math.min(74, (W - 2 * PAD) / Math.max(legs.length, 1));
+    legs.forEach((l, i) => {
+      c.beginPath(); c.arc(PAD + step * i + step / 2, y2, Math.min(26, step * 0.36), 0, 7);
+      if(l.st === 'pre'){ c.strokeStyle = col.pre; c.lineWidth = 6; c.stroke(); } else { c.fillStyle = col[l.st]; c.fill(); }
+    });
+    return;
+  }
+  const a = it.me.points || 0, o = it.op ? it.op.points || 0 : 0, m = a - o, pm = progress(it.me);
+  const lead = !it.op || Math.abs(m) < 0.05 ? '#eef2f8' : m > 0 ? '#2ee6a6' : '#ff5d6c';
+  // top row: both scores, shrunk only if they won't fit
+  let fs = 170;
+  const widthAt = f => { c.font = `800 ${f}px ${num}`; const w1 = c.measureText(f1(a)).width + (it.op ? c.measureText(f1(o)).width : 0); c.font = `700 ${f * 0.6}px ${num}`; return w1 + (it.op ? c.measureText(' – ').width : 0); };
+  while(fs > 80 && widthAt(fs) > W - 2 * PAD) fs -= 6;
+  let x = PAD;
+  const put = (t, font, color) => { c.font = font; c.fillStyle = color; c.fillText(t, x, y1); x += c.measureText(t).width; };
+  put(f1(a), `800 ${fs}px ${num}`, lead);
+  if(it.op){ put(' – ', `700 ${fs * 0.6}px ${num}`, '#8d99b0'); put(f1(o), `800 ${fs}px ${num}`, '#eef2f8'); }
+  // bottom row: margin left, players left right
+  if(it.op){ c.font = `800 100px ${num}`; c.fillStyle = m >= 0 ? '#2ee6a6' : '#ff5d6c'; c.fillText(`${m >= 0 ? '▲' : '▼'}${f1(Math.abs(m))}`, PAD, y2); }
+  c.textAlign = 'right'; c.font = `700 80px ${num}`; c.fillStyle = '#8d99b0'; c.fillText(`${pm.in + pm.pre} left`, W - PAD, y2); c.textAlign = 'left';
+}
 function drawPip(){
   if(pipShape === 'mini') drawPipMini(); else drawPipBase();
   if(SANDPIT && pipHype && Date.now() < pipHype.until){
@@ -1542,7 +1580,7 @@ function drawPip(){
 }
 function setPipShape(shape, restream){
   pipShape = shape; store.set('pipShape', shape);
-  [pipCv.width, pipCv.height] = shape === 'mini' ? [1000, 200] : [720, 360];
+  [pipCv.width, pipCv.height] = shape === 'mini' ? (PIP_IOS ? [1000, 200] : [860, 380]) : [720, 360];
   $('#flBox').classList.toggle('mini', shape === 'mini');
   $('#pipFull').setAttribute('aria-pressed', shape !== 'mini'); $('#pipMini').setAttribute('aria-pressed', shape === 'mini');
   drawPip();
