@@ -1038,7 +1038,9 @@ const STAT_LIST = [
 const STAT_SRC = 'rush(?:ing)?\\s*(?:\\+|&|and)\\s*rec\\S*(?:\\s*(?:yds|yards))?|pass(?:ing)?\\s*(?:yds|yards|tds?|touchdowns?)|rush(?:ing)?\\s*(?:yds|yards)|rec(?:eiving)?\\s*(?:yds|yards)|receptions?|catches|tds?|touchdowns?';
 const statFrom = t => { for(const [re, k] of STAT_LIST) if(re.test(t || '')) return k; return null; };
 const cleanName = t => String(t || '').replace(/@.*$/, '').replace(/\([A-Z]{2,3}\)/g, ' ').replace(/\b(?:Ill|lll|IIl|IlI|lII)\b/g, 'III')
-  .replace(/[^A-Za-z.'\- ]/g, ' ').replace(/\s-\s/g, ' ').replace(/\s+/g, ' ').trim();
+  .replace(/[^A-Za-z.'\- ]/g, ' ').replace(/\s-\s/g, ' ').replace(/\s+/g, ' ').trim()
+  // OCR junk after a suffix ("Luther Burden III Di", where "Di" was the price) or a stray 1–2 letter tail
+  .replace(/\b(Jr\.?|Sr\.?|II|III|IV|V)\s+\S.*$/, '$1').replace(/^(.+\s\S{3,})\s(?!Jr\b|Sr\b|II\b|IV\b|V\b)[A-Za-z]{1,2}\.?$/, '$1');
 // team names as bookies write them: full name, nickname, city shorthand or abbreviation
 const TEAM_ALIAS = (() => {
   const m = {};
@@ -1175,17 +1177,17 @@ function parseSlip(text){
       return;
     }
     // total points over/under
-    if((m = /\b(over|under)\b\s*\(?\s*(\d+(?:\.\d+)?)/i.exec(ln)) && (TOTAL.test(ln) || (!statFrom(ln) && ctxHas(i, TOTAL)))){
+    if((m = /\b(over|under)\b\s*\(?\s*\+?\s*(\d+(?:\.\d+)?)/i.exec(ln)) && (TOTAL.test(ln) || (!statFrom(ln) && ctxHas(i, TOTAL)))){
       add({ kind: 'total', dir: m[1].toLowerCase(), line: +m[2] });
       return;
     }
     // total touchdowns in the game: "Over 4.5 Touchdowns" under "Total Touchdowns"
-    if((m = /\b(over|under)\b\s*\(?\s*(\d+(?:\.\d+)?)/i.exec(ln)) && (/total\s*(?:match\s*)?(?:tds|touchdowns)/i.test(ln) || (statFrom(ln) === 'touchdowns' && !looksName(ln.slice(0, m.index)) && ctxHas(i, /total\s*(?:tds|touchdowns)/i)))){
+    if((m = /\b(over|under)\b\s*\(?\s*\+?\s*(\d+(?:\.\d+)?)/i.exec(ln)) && (/total\s*(?:match\s*)?(?:tds|touchdowns)/i.test(ln) || (statFrom(ln) === 'touchdowns' && !looksName(ln.slice(0, m.index)) && ctxHas(i, /total\s*(?:tds|touchdowns)/i)))){
       add({ kind: 'tdtotal', dir: m[1].toLowerCase(), line: +m[2] });
       return;
     }
     // player over/under: "Brock Purdy Under (260.5)", "Over 274.5 Passing Yards", "o84.5 rec yds"
-    if((m = /\b(over|under)\b\s*\(?\s*(\d+(?:\.\d+)?)/i.exec(ln)) || (m = /\b([ou])\s?(\d+\.\d)\b/i.exec(ln))){
+    if((m = /\b(over|under)\b\s*\(?\s*\+?\s*(\d+(?:\.\d+)?)/i.exec(ln)) || (m = /\b([ou])\s?(\d+\.\d)\b/i.exec(ln))){
       const dir = /^o/i.test(m[1]) ? 'over' : 'under', player = nameFor(i, ln.slice(0, m.index), statFrom(ln));
       const stat = statFor(i, player);
       if(stat && stat !== 'touchdowns') add({ kind: 'prop', player, dir, line: +m[2], stat });
