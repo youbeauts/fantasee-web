@@ -142,6 +142,10 @@ details[open] summary h2::after{content:'Hide'}
 .fl{display:none;margin-top:10px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px;gap:12px;align-items:center;grid-template-columns:minmax(0,150px) minmax(0,1fr)}
 .canfloat .fl{display:grid}
 .fl video{width:100%;aspect-ratio:2/1;border-radius:8px;background:#05080e;display:block}
+.fl.mini video{aspect-ratio:5/1}
+.fl .seg{display:flex;margin-bottom:8px;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.fl .seg button{flex:1;min-height:36px;border:0;border-radius:0;background:var(--bg);color:var(--dim);font-weight:600;width:auto;padding:4px 8px}
+.fl .seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 .fl p{margin:0 0 8px;font-size:13px;color:var(--dim)}
 .fl button{background:var(--win);color:#05080e;border-color:var(--win);font-weight:600;width:100%}
 .fl button.on{background:var(--lose);border-color:var(--lose);color:#fff}
@@ -149,7 +153,7 @@ details[open] summary h2::after{content:'Hide'}
 </style>
 <section class="fl" id="flBox" aria-label="Floating score">
   <video id="pipVid" playsinline muted autoplay aria-label="Floating score preview"></video>
-  <div><p>Floats your live score over Kayo, Prime or any app. Tap, then switch apps.</p><button id="pipGo" type="button">Float score</button></div>
+  <div><p>Floats your live score over Kayo, Prime or any app. Tap, then switch apps.</p><div class="seg" role="group" aria-label="Floating window shape"><button type="button" id="pipFull" aria-pressed="true">Full</button><button type="button" id="pipMini" aria-pressed="false">Mini</button></div><button id="pipGo" type="button">Float score</button></div>
 </section>
 <style>
 .mini{display:none}
@@ -1372,19 +1376,99 @@ function drawPipBase(){
     c.fillText(fitText(`${ev.who === 'op' && !ev.bet ? 'Opp · ' : ''}${ev.name}${ev.bet ? '' : ' ' + (ev.d > 0 ? '+' : '') + f1(ev.d)}`, W - 48, 24, 600, ui), 24, 338);
   }
 }
-function drawPip(){
-  drawPipBase();
-  if(SANDPIT && pipHype && Date.now() < pipHype.until){
-    const c = pipCx, t = 1 - (pipHype.until - Date.now()) / 2200;
-    c.fillStyle = pipHype.cheer ? 'rgba(46,230,166,.22)' : 'rgba(255,93,108,.22)'; c.fillRect(0, 0, 720, 360);
-    c.save(); c.translate(360, 190); c.rotate(-0.1); c.scale(Math.min(1, .4 + t * 3), Math.min(1, .4 + t * 3));
-    c.font = "800 110px 'Barlow Condensed', sans-serif"; c.textAlign = 'center'; c.lineWidth = 10; c.strokeStyle = '#05080e';
-    c.strokeText(pipHype.text, 0, 0); c.fillStyle = pipHype.cheer ? '#2ee6a6' : '#ff5d6c'; c.fillText(pipHype.text, 0, 0); c.restore(); c.textAlign = 'left';
+let pipShape = store.get('pipShape', 'full'), pipMIdx = 0, pipMAt = Date.now(), pipMEv = null, pipMEvAt = 0;
+function drawPipMini(){
+  const W = pipCv.width, H = pipCv.height, c = pipCx, num = "'Barlow Condensed', 'Arial Narrow', sans-serif";
+  const col = { pre: '#8d99b0', live: '#ffc44d', won: '#2ee6a6', lost: '#ff5d6c' };
+  c.fillStyle = '#0e131d'; c.fillRect(0, 0, W, H);
+  c.textBaseline = 'middle';
+  const y = H / 2 + 4;
+  // flash: big plays and settled bet legs
+  if(events[0] && events[0] !== pipMEv){ pipMEv = events[0]; if(pipMEv.bet || Math.abs(pipMEv.d) >= 2) pipMEvAt = Date.now(); }
+  if(pipMEv && Date.now() - pipMEvAt < 3500){
+    const e = pipMEv, good = e.who === 'me';
+    c.fillStyle = good ? '#1d4f45' : '#4a2530'; c.fillRect(0, 0, W, H);
+    c.fillStyle = good ? '#2ee6a6' : '#ff5d6c'; c.fillRect(0, 0, 14, H);
+    c.fillStyle = '#ffffff';
+    c.fillText(fitText(e.bet ? e.name : (e.who === 'op' ? 'Opp · ' : '') + e.name + ' ' + (e.d > 0 ? '+' : '') + f1(e.d), W - 80, 92, 800, num), 44, y);
+    c.textBaseline = 'alphabetic'; return;
   }
+  const items = [];
+  if(shown) for(const L of leagues){
+    const cx = ctx[L.league_id]; if(!cx || cx.myRid == null) continue;
+    const { me, op } = sides(shown, L.league_id); if(me) items.push({ L, me, op });
+  }
+  if(shown) for(const b of bets) items.push({ b });
+  if(!items.length){
+    c.fillStyle = '#8d99b0'; c.font = `700 64px ${num}`;
+    c.fillText(!shown ? 'Getting live scores…' : leagues.length ? 'Pick your team in Fantasee' : 'Add a bet in Fantasee', 44, y);
+    c.textBaseline = 'alphabetic'; return;
+  }
+  if(Date.now() - pipMAt > 6000){ pipMAt = Date.now(); pipMIdx++; }
+  const it = items[pipMIdx % items.length];
+  let x = 44;
+  const put = (t, font, color) => { c.font = font; c.fillStyle = color; c.fillText(t, x, y); x += c.measureText(t).width; };
+  if(it.b){
+    const r = betResult(it.b), won = r.legs.filter(l => l.st === 'won').length;
+    const right = r.st === 'won' ? 'WON' : r.st === 'lost' ? 'LOST' : r.st === 'pre' ? 'Not started' : `${won}/${r.legs.length}`;
+    c.font = `700 60px ${num}`; const rw = c.measureText(right).width;
+    const t = (it.b.title || 'Bet').replace(/same\s*game\s*multi/i, 'SGM').replace(/\s*@.*$/, '') || 'Bet';
+    const dots = r.legs.length <= 10 ? r.legs : [];
+    put(fitText(t, W - rw - 140 - dots.length * 52, 84, 800, num), `800 84px ${num}`, '#eef2f8');
+    x += 30;
+    for(const l of dots){
+      c.beginPath(); c.arc(x + 20, y - 2, 18, 0, 7);
+      if(l.st === 'pre'){ c.strokeStyle = col.pre; c.lineWidth = 5; c.stroke(); } else { c.fillStyle = col[l.st]; c.fill(); }
+      x += 52;
+    }
+    c.textAlign = 'right'; c.font = `700 60px ${num}`; c.fillStyle = r.st === 'won' || r.st === 'lost' ? col[r.st] : '#8d99b0'; c.fillText(right, W - 44, y); c.textAlign = 'left';
+  }else{
+    const a = it.me.points || 0, o = it.op ? it.op.points || 0 : 0, m = a - o, pm = progress(it.me);
+    if(leagues.filter(L => ctx[L.league_id] && ctx[L.league_id].myRid != null).length > 1){
+      c.font = `600 34px ${num}`; c.fillStyle = '#8d99b0'; c.fillText(fitText(it.L.name.trim(), 360, 34, 600, num), 44, 34);
+    }
+    const lead = !it.op || Math.abs(m) < 0.05 ? '#eef2f8' : m > 0 ? '#2ee6a6' : '#ff5d6c';
+    put(f1(a), `800 112px ${num}`, lead);
+    if(it.op){
+      put('  –  ', `700 70px ${num}`, '#8d99b0');
+      put(f1(o), `800 112px ${num}`, '#eef2f8');
+      put(`   ${m >= 0 ? '▲' : '▼'}${f1(Math.abs(m))}`, `800 76px ${num}`, m >= 0 ? '#2ee6a6' : '#ff5d6c');
+    }
+    c.textAlign = 'right'; c.font = `700 56px ${num}`; c.fillStyle = '#8d99b0'; c.fillText(`${pm.in + pm.pre} left`, W - 44, y); c.textAlign = 'left';
+  }
+  c.textBaseline = 'alphabetic';
+}
+function drawPip(){
+  if(pipShape === 'mini') drawPipMini(); else drawPipBase();
+  if(SANDPIT && pipHype && Date.now() < pipHype.until){
+    const c = pipCx, t = 1 - (pipHype.until - Date.now()) / 2200, W = pipCv.width, H = pipCv.height;
+    c.fillStyle = pipHype.cheer ? 'rgba(46,230,166,.22)' : 'rgba(255,93,108,.22)'; c.fillRect(0, 0, W, H);
+    c.save(); c.translate(W / 2, H * .53); c.rotate(pipShape === 'mini' ? -0.04 : -0.1); c.scale(Math.min(1, .4 + t * 3), Math.min(1, .4 + t * 3));
+    c.textBaseline = 'middle'; c.font = `800 ${pipShape === 'mini' ? 120 : 110}px 'Barlow Condensed', sans-serif`; c.textAlign = 'center'; c.lineWidth = 10; c.strokeStyle = '#05080e';
+    c.strokeText(pipHype.text, 0, 0); c.fillStyle = pipHype.cheer ? '#2ee6a6' : '#ff5d6c'; c.fillText(pipHype.text, 0, 0); c.restore(); c.textAlign = 'left'; c.textBaseline = 'alphabetic';
+  }
+}
+function setPipShape(shape, restream){
+  pipShape = shape; store.set('pipShape', shape);
+  [pipCv.width, pipCv.height] = shape === 'mini' ? [1000, 200] : [720, 360];
+  $('#flBox').classList.toggle('mini', shape === 'mini');
+  $('#pipFull').setAttribute('aria-pressed', shape !== 'mini'); $('#pipMini').setAttribute('aria-pressed', shape === 'mini');
+  drawPip();
+  if(restream){ try{ pipVid.srcObject = pipCv.captureStream(5); pipVid.play().catch(() => {}); }catch{} }
 }
 if(canFloat){
   document.documentElement.classList.add('canfloat');
+  setPipShape(pipShape, false);
   try{ pipVid.srcObject = pipCv.captureStream(5); }catch{}
+  const switchShape = async shape => {
+    if(shape === pipShape) return;
+    const wasOn = pipOn();
+    if(wasOn){ try{ if(document.pictureInPictureElement) await document.exitPictureInPicture(); else pipVid.webkitSetPresentationMode('inline'); }catch{} }
+    setPipShape(shape, true);
+    if(wasOn) notice('Changed shape. Tap Float score again to float it.', 6000);
+  };
+  $('#pipFull').addEventListener('click', () => switchShape('full'));
+  $('#pipMini').addEventListener('click', () => switchShape('mini'));
   drawPip(); setInterval(drawPip, 400);
   pipVid.play().catch(() => {});
   const sync = () => { const on = pipOn(); $('#pipGo').textContent = on ? 'Stop floating' : 'Float score'; $('#pipGo').classList.toggle('on', on); };
@@ -1396,7 +1480,7 @@ if(canFloat){
       if(pipVid.paused) pipVid.play().catch(() => {});
       if(pipVid.requestPictureInPicture && document.pictureInPictureEnabled) await pipVid.requestPictureInPicture();
       else pipVid.webkitSetPresentationMode('picture-in-picture');
-      track('float-score');
+      track(pipShape === 'mini' ? 'float-score-mini' : 'float-score');
     }catch(e){ notice('Could not float the score: ' + (e.message || e)); }
     sync();
   });
