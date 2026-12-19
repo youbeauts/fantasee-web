@@ -61,6 +61,29 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 </style>
 <div class="brand logo" role="img" aria-label="Fantasee"></div>
 <style>
+.remoteBar,.tvbox,.tvpair,.tvonly{display:none}
+.remote .remoteBar{display:block;position:sticky;top:0;z-index:30;background:#123a33;border:1px solid var(--win);border-radius:10px;padding:9px 12px;margin-bottom:8px;font-size:14px}
+.remote .remoteBar.bad{background:#4a2530;border-color:var(--lose)}
+.tv.tvmain .tvbox{display:grid;gap:10px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin:8px 0}
+.tvrow{display:flex;flex-wrap:wrap;gap:10px}
+.tvrow button{min-height:48px;font-size:17px;padding:8px 16px}
+.tvgo{background:var(--win)!important;border-color:var(--win)!important;color:#05080e!important;font-weight:700}
+.tvgo.stop{background:var(--lose)!important;border-color:var(--lose)!important;color:#fff!important}
+.tvhint{margin:0;color:var(--dim);font-size:15px}
+.tvperm{background:#2a2410;border:1px solid #ffc44d;border-radius:10px;padding:10px 14px;font-size:15px}
+.tvperm ol{margin:6px 0 0;padding-left:20px}.tvperm li{margin:4px 0}
+.tvperm code{display:block;background:#05080e;border-radius:6px;padding:5px 8px;margin:4px 0;font-size:14px;overflow-wrap:anywhere}
+.tv .tvpair{display:flex;gap:16px;align-items:center}
+.tvqr{width:150px;height:150px;border-radius:8px;background:#fff;flex:none;image-rendering:pixelated}
+.tvqr:not([src]){display:none}
+.tvpair p{margin:4px 0;color:var(--dim);font-size:15px}.tvpair b{font-size:18px}
+.tvurl{font-family:ui-monospace,monospace;color:var(--ink)!important}
+.welcome .tvpair{margin-bottom:16px;padding-bottom:16px;border-bottom:1px solid var(--line)}
+.tv .tvonly{display:block}
+.tv #betAdd,.tv #floatA,.tv #pip,.tv #pipT,.tv #pipB,.tv #gameday,.tv #flBox,.tv #share{display:none!important}
+.android.tv .andr{display:none!important}
+.tv :focus{outline:4px solid #ffc44d!important;outline-offset:3px}
+.tv .tvbetnote{color:var(--dim);font-size:15px;margin:8px 0 0}
 .welcome{display:none;background:var(--panel);border:2px solid var(--win);border-radius:16px;padding:20px 18px;margin-top:4px}
 .welcoming .welcome{display:block}
 .welcoming #app>*:not(.welcome):not(.brand):not(style){display:none!important}
@@ -78,7 +101,9 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .betsonly #tabs,.betsonly #score,.betsonly #pickBox,.betsonly #boardBox,.betsonly #benchBox,.betsonly #opBox,.betsonly #myRows,
 .betsonly h2:has(#myProg),.betsonly label:has(#team),.betsonly label:has(#share),.betsonly #pip,.betsonly #pipB{display:none!important}
 </style>
+<div class="remoteBar" id="remoteBar" role="status"><b>Setting up your TV</b> <span id="remoteMsg">Changes you make here show on the TV.</span></div>
 <section class="welcome" id="welcome" aria-label="Welcome">
+  <div class="tvpair"><img class="tvqr" alt="QR code to set up Fantasee from your phone"><div><b>Set up from your phone</b><p>Point your phone camera at the code to pick your team and add bets with your phone. Your phone needs to be on the same Wi-Fi as the TV.</p><p class="tvurl"></p></div></div>
   <h2>Welcome to Fantasee</h2>
   <p>Live fantasy scores and your bets, floating over the game.</p>
   <form id="wForm"><input id="wUser" placeholder="Your Sleeper username" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Your Sleeper username"><button class="go" type="submit">Go</button></form>
@@ -96,6 +121,26 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
   <button id="floatA" title="Float a Fantasee bubble over Kayo, Prime or any app">Float over apps</button>
 </section>
 <div class="status"><span class="dot" id="dot"></span><span id="stat">Loading…</span></div>
+<section class="tvbox" id="tvBox" aria-label="Show on your TV">
+  <div class="tvrow">
+    <button id="tvGo" class="tvgo" type="button">Show over Kayo or Prime</button>
+    <button id="tv_ticker" type="button">Ticker: On</button>
+    <button id="tv_corner" type="button">Corner: Score card</button>
+    <button id="tv_side" type="button">Side: Top right</button>
+  </div>
+  <p class="tvhint">Press <b>Show over Kayo or Prime</b>, then open Kayo or Prime. Your remote keeps working as normal. Come back to Fantasee to change or stop it.</p>
+  <div class="tvperm" id="tvPerm" hidden>
+    <b>One-off setup: let Fantasee show over other apps</b>
+    <p>Fire TV doesn't have a setting for this, so it's turned on once from a computer or phone on the same Wi-Fi:</p>
+    <ol>
+      <li>On the Fire TV, go to <b>Settings › My Fire TV › About</b> and select your Fire TV's name 7 times to unlock Developer options.</li>
+      <li>Go back to <b>My Fire TV › Developer options</b> and turn on <b>ADB debugging</b>.</li>
+      <li>On the computer, with Android platform tools installed, run:<code>adb connect <span class="tvip">TV-IP</span></code><code>adb shell appops set app.fantasee SYSTEM_ALERT_WINDOW allow</code>When the TV asks to allow debugging, choose <b>Allow</b>.</li>
+      <li>Come back here and press <b>Show over Kayo or Prime</b>.</li>
+    </ol>
+  </div>
+  <div class="tvpair"><img class="tvqr" alt="QR code to set up Fantasee from your phone"><div><b>Set up from your phone</b><p>Point your phone camera at the code to pick your team and add bets with your phone. Your phone needs to be on the same Wi-Fi as the TV.</p><p class="tvurl"></p></div></div>
+</section>
 <style>
 .pick{background:var(--panel);border:2px solid var(--win);border-radius:14px;padding:14px 16px;margin-top:8px}
 .pick label{display:grid;gap:8px;font:700 20px var(--num)}
@@ -224,6 +269,7 @@ details[open] summary h2::after{content:'Hide'}
     <button id="betManual" type="button">Add manually</button>
     <button id="betClear" type="button" hidden>Clear settled</button>
   </div>
+  <p class="tvonly tvbetnote">To add bets, scan the code at the top with your phone and add them there. They appear here straight away.</p>
 </section>
 <h2><span>My starters</span><span id="myProg"></span></h2>
 <div class="rows" id="myRows"><div class="empty">Waiting for data…</div></div>
@@ -406,9 +452,51 @@ if(window.fantasee && window.fantasee.desktop) document.documentElement.classLis
 if(window.FantaseeAndroid) document.documentElement.classList.add('android');
 if(!('documentPictureInPicture' in window)) document.documentElement.classList.add('nopip');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// Fire TV app: the main page gets the TV controls; its overlay windows (card, ticker) are plain pages
+const TV = (() => { try{ return !!(window.FantaseeAndroid && FantaseeAndroid.isTv && FantaseeAndroid.isTv()); }catch{ return false; } })();
+const TVMAIN = TV && !/[?&](card|ticker|board|mini)\b/.test(location.search);
+if(TV) document.documentElement.classList.add('tv');
+if(TVMAIN) document.documentElement.classList.add('tvmain');
+// a phone setting up the TV: this page was opened from the TV's own address, and every change goes back to the TV
+const REMOTE = new URLSearchParams(location.search).has('remote');
+const RKEY = new URLSearchParams(location.search).get('k') || '';
+const SYNC_SKIP = /^slv:(players|playersAt|geo|pipShape)$/;
+const synced = () => { const o = {}; for(const k of Object.keys(localStorage)) if(k.startsWith('slv:') && !SYNC_SKIP.test(k)) o[k] = localStorage.getItem(k); return o; };
+function replaceSynced(st){
+  for(const k of Object.keys(localStorage)) if(k.startsWith('slv:') && !SYNC_SKIP.test(k)) localStorage.removeItem(k);
+  for(const [k, v] of Object.entries(st || {})) if(k.startsWith('slv:') && !SYNC_SKIP.test(k) && typeof v === 'string') localStorage.setItem(k, v);
+}
+let remoteOk = false, remoteErr = '';
+if(REMOTE){
+  document.documentElement.classList.add('remote');
+  try{
+    const x = new XMLHttpRequest();
+    x.open('GET', '/state?k=' + encodeURIComponent(RKEY), false); x.send();
+    if(x.status === 200){ replaceSynced(JSON.parse(x.responseText || '{}')); remoteOk = true; }
+    else remoteErr = x.status === 403 ? 'This link is out of date. Scan the code on your TV again.' : 'Could not reach your TV.';
+  }catch{ remoteErr = 'Could not reach your TV. Check your phone is on the same Wi-Fi as the TV.'; }
+}
+function remoteSaid(msg, bad){
+  const m = document.getElementById('remoteMsg'); if(m) m.textContent = msg;
+  const b = document.getElementById('remoteBar'); if(b) b.classList.toggle('bad', !!bad);
+}
+let pushT = 0;
+function pushState(){
+  if(REMOTE && remoteOk){
+    clearTimeout(pushT);
+    pushT = setTimeout(() => {
+      fetch('/state?k=' + encodeURIComponent(RKEY), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(synced()) })
+        .then(r => r.ok ? remoteSaid('Saved to your TV ✓') : remoteSaid('Your TV did not accept that change. Scan the code again.', true))
+        .catch(() => remoteSaid('Could not reach your TV. Check the Wi-Fi.', true));
+    }, 400);
+  }
+  if(TVMAIN){ try{ FantaseeAndroid.saveState(JSON.stringify(synced())); }catch{} }
+}
+// the TV app calls this when a phone has saved a change
+if(TVMAIN) window.__applyRemote = json => { try{ replaceSynced(JSON.parse(json)); }catch{} location.reload(); };
 const store = {
   get(k, d){ try{ const v = localStorage.getItem('slv:'+k); return v == null ? d : JSON.parse(v); }catch{ return d; } },
-  set(k, v){ try{ localStorage.setItem('slv:'+k, JSON.stringify(v)); }catch{} }
+  set(k, v){ try{ localStorage.setItem('slv:'+k, JSON.stringify(v)); }catch{} if(!SYNC_SKIP.test('slv:' + k)) pushState(); }
 };
 
 const qs = new URLSearchParams(location.search);
@@ -1621,6 +1709,86 @@ $('#floatA').addEventListener('click', () => {
 });
 if(window.FantaseeAndroid){ syncFloat(); document.addEventListener('visibilitychange', syncFloat); setInterval(syncFloat, 3000); }
 
+/* ---------- Fire TV: overlay controls, phone pairing, moving around with the remote ---------- */
+if(REMOTE){
+  if(remoteErr) remoteSaid(remoteErr, true);
+  else remoteSaid('Changes you make here show on the TV.');
+}
+if(TVMAIN){
+  const B = FantaseeAndroid;
+  const tget = (k, d) => { try{ return B.tvGet(k) || d; }catch{ return d; } };
+  const CYC = { ticker: ['1', '0'], corner: ['card', 'mini', 'off'], side: ['right', 'left'] };
+  const LAB = {
+    ticker: v => 'Ticker: ' + (v === '1' ? 'On' : 'Off'),
+    corner: v => 'Corner: ' + ({ card: 'Score card', mini: 'Mini strip', off: 'Off' })[v],
+    side: v => 'Side: ' + (v === 'left' ? 'Top left' : 'Top right')
+  };
+  for(const k of Object.keys(CYC)){
+    const b = $('#tv_' + k), paint = () => { b.textContent = LAB[k](tget(k, CYC[k][0])); };
+    paint();
+    b.addEventListener('click', () => {
+      const a = CYC[k], v = a[(a.indexOf(tget(k, a[0])) + 1) % a.length];
+      try{ B.tvSet(k, v); }catch{}
+      paint();
+    });
+  }
+  const running = () => { try{ return B.tvRunning(); }catch{ return false; } };
+  const allowed = () => { try{ return B.canOverlay(); }catch{ return true; } };
+  const paintGo = () => {
+    const on = running();
+    $('#tvGo').textContent = on ? 'Stop showing on TV' : 'Show over Kayo or Prime';
+    $('#tvGo').classList.toggle('stop', on);
+    if(allowed()) $('#tvPerm').hidden = true;
+  };
+  $('#tvGo').addEventListener('click', () => {
+    try{
+      if(running()) B.tvStop();
+      else if(!allowed()){ $('#tvPerm').hidden = false; B.tryOverlaySetting(); }
+      else { track('firetv-overlay'); B.tvStart(); }
+    }catch(e){ notice('Could not change the TV overlay: ' + e.message); }
+    setTimeout(paintGo, 700);
+  });
+  paintGo(); setInterval(paintGo, 3000);
+  document.addEventListener('visibilitychange', paintGo);
+  // "Set up from your phone": QR code and address for the TV's little server
+  try{
+    const info = JSON.parse(B.pairInfo());
+    for(const el of document.querySelectorAll('.tvqr')) if(info.qr) el.src = info.qr;
+    for(const el of document.querySelectorAll('.tvurl')) el.textContent = info.url ? 'Or type ' + info.url.replace(/^http:\/\//, '') + ' into your phone browser' : 'Connect the TV to Wi-Fi to set up from your phone.';
+    for(const el of document.querySelectorAll('.tvip')) el.textContent = info.ip || 'TV-IP';
+  }catch{}
+  pushState();   // so a phone opens with what the TV already has
+  // remote control: arrow keys move between buttons, the middle button presses
+  document.addEventListener('keydown', e => {
+    const dir = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[e.key];
+    if(!dir) return;
+    const a = document.activeElement;
+    if(a && a.matches('input,textarea') && !dir[1]) return;   // left/right moves through typed text
+    const els = [...document.querySelectorAll('button,a[href],input,select,summary,label.btn,[tabindex]:not([tabindex="-1"])')]
+      .filter(el => !el.disabled && el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden');
+    e.preventDefault(); e.stopPropagation();
+    if(!a || !els.includes(a)){ const f = els.find(el => el.getBoundingClientRect().bottom > 0); if(f){ f.focus({ preventScroll: true }); f.scrollIntoView({ block: 'nearest' }); } return; }
+    const r = a.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    let best = null, bs = Infinity;
+    for(const el of els){
+      if(el === a) continue;
+      const q = el.getBoundingClientRect(), dx = q.left + q.width / 2 - cx, dy = q.top + q.height / 2 - cy;
+      // must lie in the pressed direction; prefer close and in line
+      const edge = dir[0] ? (dir[0] > 0 ? q.left - r.right : r.left - q.right) : (dir[1] > 0 ? q.top - r.bottom : r.top - q.bottom);
+      const along = dx * dir[0] + dy * dir[1];
+      if(along <= 2 || edge < -Math.min(r.width, r.height) / 2) continue;
+      const across = Math.abs(dx * dir[1]) + Math.abs(dy * dir[0]);
+      const sc = Math.max(edge, 0) + across * 2;
+      if(sc < bs){ bs = sc; best = el; }
+    }
+    if(best){ best.focus({ preventScroll: true }); best.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+    else window.scrollBy(0, dir[1] * 240);
+  }, true);
+  // labels that act as buttons need focus too
+  for(const l of document.querySelectorAll('label.btn')) l.tabIndex = 0;
+  setTimeout(() => { const f = document.querySelector('.welcoming #wUser') ? $('#wBets') : $('#tvGo'); if(f && !document.activeElement.matches('button,input,select')) f.focus(); }, 800);
+}
+
 /* ---------- game day: pop out your matchup card + open the ticker window, one click ---------- */
 const WIN = {
   ticker: { q: 'ticker', name: 'fantasee-ticker', def: s => ({ l: s.l, t: s.t + s.h - 100, w: s.w, h: 56 }) },
@@ -1928,7 +2096,7 @@ if(SANDPIT){
 /* ---------- anonymous visit counts (GoatCounter, no cookies) ----------
    Only a fixed page name is sent (web / android-app / windows-app) and feature names below.
    Never usernames, teams, leagues or bets. Demo mode isn't counted. */
-const COUNT_WHERE = window.FantaseeAndroid ? 'android-app' : (window.fantasee && window.fantasee.desktop) ? 'windows-app'
+const COUNT_WHERE = TV ? 'firetv-app' : REMOTE ? 'tv-remote' : window.FantaseeAndroid ? 'android-app' : (window.fantasee && window.fantasee.desktop) ? 'windows-app'
   : location.hostname === 'youbeauts.github.io' ? 'web' : null;
 function track(name){
   try{ if(window.goatcounter && window.goatcounter.count) window.goatcounter.count({ path: 'feature/' + name, title: name, event: true }); }catch{}
