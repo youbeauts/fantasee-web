@@ -1405,15 +1405,18 @@ function drawPipBase(){
   const W = 720, H = 360, c = pipCx, num = "'Barlow Condensed', 'Arial Narrow', sans-serif", ui = "Inter, system-ui, sans-serif";
   c.fillStyle = '#0e131d'; c.fillRect(0, 0, W, H);
   if(pipLogo && pipLogo.complete) c.drawImage(pipLogo, 20, 16, 160, 43);
-  // which league: rotate through yours every 10 seconds
+  // rotate through your matchups, then your bets, every 10 seconds
   const mine = leagues.filter(L => ctx[L.league_id] && ctx[L.league_id].myRid != null);
-  if(shown && !mine.length && bets.length){
-    // bets card: rotate through bets every 10 seconds
-    if(Date.now() - pipSwap > 10000){ pipSwap = Date.now(); pipIdx = (pipIdx + 1) % bets.length; }
-    const b = bets[pipIdx % bets.length], r = betResult(b);
+  const items = shown ? [...mine.map(L => ({ L })), ...bets.map(b => ({ b }))] : [];
+  if(items.length && Date.now() - pipSwap > 10000){ pipSwap = Date.now(); pipIdx = (pipIdx + 1) % items.length; }
+  const it = items.length ? items[pipIdx % items.length] : null;
+  const dots = y => { if(items.length > 1) items.forEach((x, i) => { c.fillStyle = i === pipIdx % items.length ? (x.b ? '#ffc44d' : '#2ee6a6') : '#253047'; c.beginPath(); c.arc(W - 24 - (items.length - 1 - i) * 18, y, 5, 0, 7); c.fill(); }); };
+  if(it && it.b){
+    const b = it.b, r = betResult(b), bi = bets.indexOf(b);
     const stCol = { pre: '#8d99b0', live: '#ffc44d', won: '#2ee6a6', lost: '#ff5d6c' };
     c.fillStyle = stCol[r.st]; c.font = `700 26px ${num}`; c.textAlign = 'right';
-    c.fillText({ pre: 'NOT STARTED', live: 'LIVE', won: 'WON', lost: 'LOST' }[r.st] + (bets.length > 1 ? `  ${pipIdx % bets.length + 1}/${bets.length}` : ''), W - 24, 46);
+    c.fillText({ pre: 'NOT STARTED', live: 'LIVE', won: 'WON', lost: 'LOST' }[r.st] + (bets.length > 1 ? `  ${bi + 1}/${bets.length}` : ''), W - 24, 46);
+    dots(66);
     c.textAlign = 'left'; c.fillStyle = '#eef2f8';
     c.fillText(fitText(b.title || 'Bet', W - 48, 40, 800, num), 24, 104);
     b.legs.slice(0, 3).forEach((l, i) => {
@@ -1432,11 +1435,10 @@ function drawPipBase(){
     c.fillText(!shown ? 'Getting live scores…' : leagues.length ? 'Pick your team in Fantasee' : 'Add a bet in Fantasee', W / 2, H / 2 + 20); c.textAlign = 'left';
     return;
   }
-  if(Date.now() - pipSwap > 10000){ pipSwap = Date.now(); pipIdx = (pipIdx + 1) % mine.length; }
-  const L = mine[pipIdx % mine.length], lid = L.league_id, { me, op } = sides(shown, lid);
+  const L = it.L, lid = L.league_id, { me, op } = sides(shown, lid);
   c.fillStyle = '#8d99b0'; c.font = `600 22px ${ui}`; c.textAlign = 'right';
   c.fillText(fitText(L.name.trim() + ' · Wk ' + shown.week, 500, 22, 600, ui), W - 24, 46);
-  if(mine.length > 1) mine.forEach((_, i) => { c.fillStyle = i === pipIdx % mine.length ? '#2ee6a6' : '#253047'; c.beginPath(); c.arc(W - 24 - (mine.length - 1 - i) * 18, 66, 5, 0, 7); c.fill(); });
+  dots(66);
   c.textAlign = 'left';
   if(!me){ c.fillStyle = '#8d99b0'; c.font = `600 28px ${ui}`; c.fillText('No matchup this week', 24, 200); return; }
   const a = me.points || 0, b = op ? op.points || 0 : 0, m = a - b;
@@ -1470,7 +1472,7 @@ function drawPipMini(){
   const col = { pre: '#8d99b0', live: '#ffc44d', won: '#2ee6a6', lost: '#ff5d6c' };
   c.fillStyle = '#0e131d'; c.fillRect(0, 0, W, H);
   c.textBaseline = 'middle';
-  const y = H / 2 + 4;
+  const y = H / 2 + 4, PAD = 86;   // the iPhone puts its close and expand buttons in the corners
   // flash: big plays and settled bet legs
   if(events[0] && events[0] !== pipMEv){ pipMEv = events[0]; if(pipMEv.bet || Math.abs(pipMEv.d) >= 2) pipMEvAt = Date.now(); }
   if(pipMEv && Date.now() - pipMEvAt < 3500){
@@ -1478,7 +1480,7 @@ function drawPipMini(){
     c.fillStyle = good ? '#1d4f45' : '#4a2530'; c.fillRect(0, 0, W, H);
     c.fillStyle = good ? '#2ee6a6' : '#ff5d6c'; c.fillRect(0, 0, 14, H);
     c.fillStyle = '#ffffff';
-    c.fillText(fitText(e.bet ? e.name : (e.who === 'op' ? 'Opp · ' : '') + e.name + ' ' + (e.d > 0 ? '+' : '') + f1(e.d), W - 80, 92, 800, num), 44, y);
+    c.fillText(fitText(e.bet ? e.name : (e.who === 'op' ? 'Opp · ' : '') + e.name + ' ' + (e.d > 0 ? '+' : '') + f1(e.d), W - 2 * PAD, 92, 800, num), PAD, y);
     c.textBaseline = 'alphabetic'; return;
   }
   const items = [];
@@ -1489,12 +1491,12 @@ function drawPipMini(){
   if(shown) for(const b of bets) items.push({ b });
   if(!items.length){
     c.fillStyle = '#8d99b0'; c.font = `700 64px ${num}`;
-    c.fillText(!shown ? 'Getting live scores…' : leagues.length ? 'Pick your team in Fantasee' : 'Add a bet in Fantasee', 44, y);
+    c.fillText(!shown ? 'Getting live scores…' : leagues.length ? 'Pick your team in Fantasee' : 'Add a bet in Fantasee', PAD, y);
     c.textBaseline = 'alphabetic'; return;
   }
   if(Date.now() - pipMAt > 6000){ pipMAt = Date.now(); pipMIdx++; }
   const it = items[pipMIdx % items.length];
-  let x = 44;
+  let x = PAD;
   const put = (t, font, color) => { c.font = font; c.fillStyle = color; c.fillText(t, x, y); x += c.measureText(t).width; };
   if(it.b){
     const r = betResult(it.b), won = r.legs.filter(l => l.st === 'won').length;
@@ -1502,18 +1504,18 @@ function drawPipMini(){
     c.font = `700 60px ${num}`; const rw = c.measureText(right).width;
     const t = (it.b.title || 'Bet').replace(/same\s*game\s*multi/i, 'SGM').replace(/\s*@.*$/, '') || 'Bet';
     const dots = r.legs.length <= 10 ? r.legs : [];
-    put(fitText(t, W - rw - 140 - dots.length * 52, 84, 800, num), `800 84px ${num}`, '#eef2f8');
+    put(fitText(t, W - rw - 2 * PAD - 60 - dots.length * 52, 84, 800, num), `800 84px ${num}`, '#eef2f8');
     x += 30;
     for(const l of dots){
       c.beginPath(); c.arc(x + 20, y - 2, 18, 0, 7);
       if(l.st === 'pre'){ c.strokeStyle = col.pre; c.lineWidth = 5; c.stroke(); } else { c.fillStyle = col[l.st]; c.fill(); }
       x += 52;
     }
-    c.textAlign = 'right'; c.font = `700 60px ${num}`; c.fillStyle = r.st === 'won' || r.st === 'lost' ? col[r.st] : '#8d99b0'; c.fillText(right, W - 44, y); c.textAlign = 'left';
+    c.textAlign = 'right'; c.font = `700 60px ${num}`; c.fillStyle = r.st === 'won' || r.st === 'lost' ? col[r.st] : '#8d99b0'; c.fillText(right, W - PAD, y); c.textAlign = 'left';
   }else{
     const a = it.me.points || 0, o = it.op ? it.op.points || 0 : 0, m = a - o, pm = progress(it.me);
     if(leagues.filter(L => ctx[L.league_id] && ctx[L.league_id].myRid != null).length > 1){
-      c.font = `600 34px ${num}`; c.fillStyle = '#8d99b0'; c.fillText(fitText(it.L.name.trim(), 360, 34, 600, num), 44, 34);
+      c.font = `600 34px ${num}`; c.fillStyle = '#8d99b0'; c.fillText(fitText(it.L.name.trim(), 360, 34, 600, num), PAD, 34);
     }
     const lead = !it.op || Math.abs(m) < 0.05 ? '#eef2f8' : m > 0 ? '#2ee6a6' : '#ff5d6c';
     put(f1(a), `800 112px ${num}`, lead);
@@ -1522,7 +1524,7 @@ function drawPipMini(){
       put(f1(o), `800 112px ${num}`, '#eef2f8');
       put(`   ${m >= 0 ? '▲' : '▼'}${f1(Math.abs(m))}`, `800 76px ${num}`, m >= 0 ? '#2ee6a6' : '#ff5d6c');
     }
-    c.textAlign = 'right'; c.font = `700 56px ${num}`; c.fillStyle = '#8d99b0'; c.fillText(`${pm.in + pm.pre} left`, W - 44, y); c.textAlign = 'left';
+    c.textAlign = 'right'; c.font = `700 56px ${num}`; c.fillStyle = '#8d99b0'; c.fillText(`${pm.in + pm.pre} left`, W - PAD, y); c.textAlign = 'left';
   }
   c.textBaseline = 'alphabetic';
 }
