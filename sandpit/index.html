@@ -151,6 +151,27 @@ details[open] summary h2::after{content:'Hide'}
   <video id="pipVid" playsinline muted autoplay aria-label="Floating score preview"></video>
   <div><p>Floats your live score over Kayo, Prime or any app. Tap, then switch apps.</p><button id="pipGo" type="button">Float score</button></div>
 </section>
+<style>
+.mini{display:none}
+.minionly body{overflow:hidden}
+.minionly #app{padding:0!important;max-width:none;height:100vh}
+.minionly #app>*:not(#mini):not(style){display:none!important}
+.minionly .mini{display:flex;align-items:center;gap:8px;height:100vh;padding:0 16px;white-space:nowrap;overflow:hidden;font:700 clamp(15px,42vh,24px)/1 var(--num);transition:background .3s}
+.mini .ms{font-weight:800;font-size:1.15em;font-variant-numeric:tabular-nums}
+.mini .md,.mini .ml,.mini .mlg{color:var(--dim);font-weight:600}
+.mini .ml,.mini .mlg{font-size:.8em}
+.mini .mlg{max-width:28%;overflow:hidden;text-overflow:ellipsis}
+.mini .up{color:var(--win)}.mini .down{color:var(--lose)}
+.mini .mt{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.mini .mi{display:flex;gap:3px;flex:none}
+.mini .mi i{font-style:normal}
+.mini .mi .won{color:var(--win)}.mini .mi .lost{color:var(--lose)}.mini .mi .live{color:var(--live)}.mini .mi .pre{color:var(--dim)}
+.mini .sp{flex:1}
+.mini.good{background:color-mix(in srgb,var(--win) 26%,var(--bg))}
+.mini.bad{background:color-mix(in srgb,var(--lose) 22%,var(--bg))}
+.mini .mev{overflow:hidden;text-overflow:ellipsis}
+</style>
+<div class="mini" id="mini" aria-live="polite"></div>
 <div class="feed" id="feed" aria-label="Recent scoring"></div>
 <style>
 .bets{margin-top:6px}
@@ -370,6 +391,9 @@ const SANDPIT = /\/sandpit\/?/.test(location.pathname) || new URLSearchParams(lo
 if(new URLSearchParams(location.search).has('ticker')){ document.documentElement.classList.add('tickeronly'); document.title = 'Fantasee ticker'; }
 // ?board shows only the all-matchups scoreboard, for a window you pin on top yourself
 if(new URLSearchParams(location.search).has('board')){ document.documentElement.classList.add('boardonly'); document.title = 'Fantasee matchups'; document.getElementById('boardBox').open = true; }
+// ?mini (with ?card) is the one-line strip beside the Android bubble
+const MINI = new URLSearchParams(location.search).has('mini');
+if(MINI) document.documentElement.classList.add('minionly');
 // ?card shows just your matchup card (used by the desktop app's floating window)
 if(new URLSearchParams(location.search).has('card')){ document.documentElement.classList.add('compact', 'noticker'); document.title = 'Fantasee'; }
 // running inside the Fantasee desktop app
@@ -620,7 +644,7 @@ function render(){
   const lid = cfg.league, c = ctx[lid]; if(!shown) return;
   if(!c){
     // no Sleeper league: bets, NFL scores ticker and the feed still run
-    renderBets(); renderTicker(); renderBoard(); renderFeed();
+    renderBets(); renderTicker(); renderBoard(); renderFeed(); renderMini();
     if(window.FantaseeAndroid && FantaseeAndroid.score && bets.length){
       const b = bets[0], r = betResult(b), w = r.legs.filter(l => l.st === 'won').length;
       try{ FantaseeAndroid.score('My bets', `${b.title}: ${r.st === 'won' ? 'WON' : r.st === 'lost' ? 'LOST' : w + '/' + b.legs.length + ' legs'}`); }catch{}
@@ -650,6 +674,7 @@ function render(){
   $('#myProg').textContent = me ? `${pm.post} done` : '';
   renderBets();
   renderTicker();
+  renderMini();
   renderBoard();
   // Android app: keep the live score in the notification shade
   if(window.FantaseeAndroid && FantaseeAndroid.score && c.myRid != null && me){
@@ -1201,6 +1226,44 @@ $('#betList').addEventListener('click', e => {
 });
 $('#betClear').addEventListener('click', () => { bets = bets.filter(b => { const s = betResult(b).st; return s !== 'won' && s !== 'lost'; }); saveBets(); tickHTML = ''; render(); });
 addEventListener('storage', e => { if(e.key === 'slv:bets'){ bets = store.get('bets', []); tickHTML = ''; render(); } });
+
+/* ---------- mini strip ---------- */
+let miniIdx = 0, miniAt = Date.now(), miniEv = null, miniEvAt = 0;
+function renderMini(){
+  if(!MINI || !shown) return;
+  const el = $('#mini');
+  // flash only for moments worth looking up for: 2+ points, or a bet leg settling
+  if(events[0] && events[0] !== miniEv){ miniEv = events[0]; if(miniEv.bet || Math.abs(miniEv.d) >= 2) miniEvAt = Date.now(); }
+  if(miniEv && Date.now() - miniEvAt < 3500){
+    const e = miniEv;
+    el.className = 'mini ' + (e.who === 'me' ? 'good' : 'bad');
+    el.innerHTML = `<span class="mev">${esc(e.bet ? e.name : (e.who === 'op' ? 'Opp · ' : '') + e.name + ' ' + (e.d > 0 ? '+' : '') + f1(e.d))}</span>`;
+    return;
+  }
+  const items = [];
+  for(const L of leagues){
+    const c = ctx[L.league_id]; if(!c || c.myRid == null) continue;
+    const { me, op } = sides(shown, L.league_id); if(me) items.push({ L, me, op });
+  }
+  for(const b of bets) items.push({ b });
+  el.className = 'mini';
+  if(!items.length){ el.innerHTML = `<span class="ml">${leagues.length ? 'Pick your team in Fantasee' : 'Add a bet in Fantasee'}</span>`; return; }
+  if(Date.now() - miniAt > 6000){ miniAt = Date.now(); miniIdx++; }
+  const it = items[miniIdx % items.length];
+  if(it.b){
+    const r = betResult(it.b), won = r.legs.filter(x => x.st === 'won').length;
+    const icons = r.legs.length <= 8 ? r.legs.map(x => `<i class="${x.st}">${{ pre: '○', live: '●', won: '✓', lost: '✗' }[x.st]}</i>`).join('') : `<i class="${r.st}">${won}/${r.legs.length}</i>`;
+    const t = (it.b.title || 'Bet').replace(/same\s*game\s*multi/i, 'SGM').replace(/\s*@.*$/, '') || 'Bet';
+    el.innerHTML = `<span class="mt">${esc(t)}</span><span class="mi">${icons}</span><span class="sp"></span><span class="${r.st === 'won' ? 'up' : r.st === 'lost' ? 'down' : 'ml'}">${r.st === 'won' ? 'WON' : r.st === 'lost' ? 'LOST' : r.st === 'pre' ? 'Not started' : won + '/' + r.legs.length}</span>`;
+  }else{
+    const a = it.me.points || 0, o = it.op ? it.op.points || 0 : 0, m = a - o, pm = progress(it.me);
+    el.innerHTML = (leagues.length > 1 ? `<span class="mlg">${esc(it.L.name.trim())}</span>` : '') +
+      `<b class="ms ${it.op && Math.abs(m) >= 0.05 ? (m > 0 ? 'up' : 'down') : ''}">${f1(a)}</b>` +
+      (it.op ? `<span class="md">–</span><b class="ms">${f1(o)}</b><span class="${m >= 0 ? 'up' : 'down'}">${m >= 0 ? '▲' : '▼'}${f1(Math.abs(m))}</span>` : '') +
+      `<span class="sp"></span><span class="ml">${pm.in + pm.pre} left</span>`;
+  }
+}
+if(MINI) setInterval(renderMini, 1000);
 
 /* ---------- floating card (Android bubble / Windows card): side by side when wide and short ---------- */
 if(qs.has('card')){
