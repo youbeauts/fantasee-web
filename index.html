@@ -593,8 +593,11 @@ async function ensurePlayers(){
 }
 
 /* ---------- polling + spoiler buffer ---------- */
+let pollAt = 0, pollNext = 0, polling = false;
 async function poll(){
   clearTimeout(timer);
+  if(polling && Date.now() - pollAt < 45e3) return;   // one at a time, unless the last one got stuck
+  polling = true; pollAt = Date.now();
   let anyLive = false;
   try{
     const week = nfl ? nfl.week : 0;
@@ -612,8 +615,20 @@ async function poll(){
     $('#dot').className = 'dot ' + (anyLive ? 'live' : 'ok');
     tick();
   }catch(e){ fail(e, true); }
-  timer = setTimeout(poll, DEMO ? 4000 : anyLive ? 20000 : 120000);
+  polling = false;
+  const wait = DEMO ? 4000 : anyLive ? 20000 : 120000;
+  pollNext = Date.now() + wait;
+  timer = setTimeout(poll, wait);
 }
+// Phones freeze pages in the background and their timers don't count time asleep, so after the
+// screen was off or the app was away, the next update could be a long way off. Check the real clock.
+function pollIfLate(){
+  if(!pollNext || document.hidden) return;
+  if(Date.now() > pollNext + 15e3) poll();
+}
+document.addEventListener('visibilitychange', () => { const last = snaps.length ? snaps[snaps.length - 1].t : 0; if(!document.hidden && pollNext && Date.now() - last > 30e3) poll(); });
+window.addEventListener('online', () => pollNext && poll());
+window.addEventListener('focus', pollIfLate);
 
 function pick(){
   const edge = Date.now() - cfg.delay * 1000;
@@ -623,11 +638,14 @@ function pick(){
 }
 
 function tick(){
+  pollIfLate();
   const s = pick(); if(!s) return;
   if(s !== shown){ diff(shown, s); shown = s; render(); }
   const age = Math.round((Date.now() - s.t) / 1000);
   if(Date.now() < statHold) return;
-  setStat((cfg.delay ? `Showing data from ${age}s ago` : 'Live') + (viaProxy ? ' · via local server' : '') + (DEMO ? ' · demo data' : ''));
+  // after the phone slept, the newest scores are held back by the spoiler delay for a moment
+  const late = cfg.delay && age > cfg.delay + 150;
+  setStat((late ? `Catching up after a pause · new scores in under ${cfg.delay}s` : cfg.delay ? `Showing data from ${age}s ago` : 'Live') + (viaProxy ? ' · via local server' : '') + (DEMO ? ' · demo data' : ''));
 }
 setInterval(tick, 1000);
 
