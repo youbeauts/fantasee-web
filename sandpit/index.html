@@ -1151,7 +1151,10 @@ function parseSlip(text){
     const own = looksName(before); if(own) return own;
     for(const k of [i + 1, i - 1, i + 2]){
       const l = lines[k];
-      if(l && /\s-\s/.test(l) && (!stat || statFrom(l) === stat)){ const n = looksName(l); if(n) return n; }
+      if(l && /\s-\s/.test(l) && (!stat || statFrom(l) === stat)){
+        // "Rushing Yards - Chuba Hubbard (Cincinnati Bengals @": the name sits after the dash, before the game
+        const n = looksName(l.split(/\s-\s/).slice(1).join(' ').replace(/\(.*$/, '')) || looksName(l); if(n) return n;
+      }
     }
     return looksName(lines[i - 1]) || looksName(lines[i - 2]) || looksName(lines[i + 1]) || '';
   };
@@ -1167,6 +1170,14 @@ function parseSlip(text){
   const ctxHas = (i, re) => near(i).some(k => re.test(lines[k]));
   const TOTAL = /total\s*(?:match\s*)?points|points\s*total|total\s*score|game\s*total/i;
   const H2H = /head\s*to\s*head|\bh2h\b|money\s*line|moneyline|match\s*result|match\s*betting|\bwinner\b|\bto\s*win\b(?!\s*\$)/i;
+  // how many brackets are still open when each line starts: "(Miami Dolphins @ Green" / "Bay Packers)"
+  // only a bracket that opens a game ("(Team … @") counts: OCR turns tick boxes into "(V]" and "(x)"
+  const openAt = []; { let open = false; for(const l of lines){
+    openAt.push(open ? 1 : 0);
+    if(open && /\)/.test(l)) open = false;
+    const k = l.lastIndexOf('(');
+    if(k >= 0 && !/\)/.test(l.slice(k))){ const rest = l.slice(k + 1); open = /@|\bvs?\b|\bat\b/.test(rest) || teamsIn(rest).length > 0; }
+  } }
   lines.forEach((ln, i) => {
     cur = i;
     let m;
@@ -1214,6 +1225,7 @@ function parseSlip(text){
     }
     if(twoTeams(ln)) return;   // the game header isn't a bet
     if(/\s(?:@|v|vs\.?|at)\s+[A-Za-z]/.test(ln)) return;   // part of a game description wrapped over lines ("Seahawks @ San Francisco"), not a pick
+    if(/\s(?:@|v|vs\.?|at)\s*$/.test(ln) || openAt[i] > 0) return;   // "(New Orleans Saints @" … "Tampa Bay Buccaneers)": still the description
     // line / handicap: "Dallas Cowboys -3.5"
     const teams = teamsIn(ln);
     if(teams.length && (m = /(^|[\s(])([+-]\d{1,2}(?:\.5)?)(?![\d.])/.exec(ln)) && !/[@$]\s*$/.test(ln.slice(0, m.index + m[1].length))){
