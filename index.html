@@ -864,7 +864,20 @@ function renderTicker(){
   $('#ttrack').innerHTML = reduce ? html : html + html; // doubled for a seamless loop
 }
 let tGen = 0;
-function startTicker(win){ const g = ++tGen; tLast = 0; const loop = now => { if(g !== tGen) return; scrollTicker(now); win.requestAnimationFrame(loop); }; win.requestAnimationFrame(loop); }
+let tWin = window, tBeat = 0;
+function startTicker(win){
+  const g = ++tGen; tLast = 0; tWin = win;
+  // book the next frame first, so one bad frame can never stop the scroll
+  const loop = now => { if(g !== tGen) return; win.requestAnimationFrame(loop); tBeat = Date.now(); try{ scrollTicker(now); }catch{} };
+  win.requestAnimationFrame(loop);
+}
+// watchdog: if the scroll has stopped while the ticker is on screen, start it again
+setInterval(() => {
+  const d = tWin.document || document;
+  if(!d.hidden && tBeat && Date.now() - tBeat > 3000){ try{ startTicker(tWin.closed ? window : tWin); }catch{ startTicker(window); } }
+  // a pause from hovering that never got its "mouse left" (pointer jumped off the window, click-through mode)
+  if(tHover && Date.now() - tHoverAt > 15000) tHover = false;
+}, 2000);
 function scrollTicker(now){
   const tr = $('#ttrack');
   if(tr && !app.classList.contains('reduce')){
@@ -1707,8 +1720,12 @@ function setSpeed(v, save = true){
 }
 $('#speed').value = Math.min(200, cfg.speed); $('#sval').textContent = speedName(cfg.speed);
 $('#speed').addEventListener('input', e => setSpeed(+e.target.value));
-$('.ticker').addEventListener('mouseenter', () => { tHover = true; });
+let tHoverAt = 0;
+$('.ticker').addEventListener('mouseenter', () => { tHover = true; tHoverAt = Date.now(); });
+$('.ticker').addEventListener('mousemove', () => { tHoverAt = Date.now(); });
 $('.ticker').addEventListener('mouseleave', () => { tHover = false; });
+// leaving the whole window, or switching away, always ends the hover pause
+for(const t of ['blur', 'mouseout']) addEventListener(t, e => { if(t === 'blur' || !e.relatedTarget) tHover = false; });
 let lastSpeed = cfg.speed || 60;
 function speedKeys(e){
   // only in the pop-outs and the ?ticker window, so arrow keys and space still scroll the normal page
