@@ -465,7 +465,7 @@ if(TVMAIN) document.documentElement.classList.add('tvmain');
 // a phone setting up the TV: this page was opened from the TV's own address, and every change goes back to the TV
 const REMOTE = new URLSearchParams(location.search).has('remote');
 const RKEY = new URLSearchParams(location.search).get('k') || '';
-const SYNC_SKIP = /^slv:(players|playersAt|geo|pipShape)$/;
+const SYNC_SKIP = /^slv:(players|playersAt|pteam|pteamAt|geo|pipShape)$/;
 const synced = () => { const o = {}; for(const k of Object.keys(localStorage)) if(k.startsWith('slv:') && !SYNC_SKIP.test(k)) o[k] = localStorage.getItem(k); return o; };
 function replaceSynced(st){
   for(const k of Object.keys(localStorage)) if(k.startsWith('slv:') && !SYNC_SKIP.test(k)) localStorage.removeItem(k);
@@ -596,6 +596,20 @@ async function ensurePlayers(){
   const keep = {};
   for(const id of need){ const p = all[id]; if(p) keep[id] = { n: p.full_name || ((p.first_name||'') + ' ' + (p.last_name||'')).trim(), p: p.position, t: p.team }; }
   players = keep; store.set('players', keep); store.set('playersAt', Date.now());
+  keepTeams(all);
+}
+// every active player's team, so a bet leg can be put in the right game whatever order the slip lists them in
+let pteam = store.get('pteam', {}), curGlist = null;
+function keepTeams(all){
+  const t = {};
+  for(const p of Object.values(all || {})){ if(p && p.team && p.active !== false && (p.full_name || p.last_name)) t[norm(p.full_name || ((p.first_name || '') + ' ' + (p.last_name || '')))] = p.team; }
+  if(Object.keys(t).length){ pteam = t; store.set('pteam', t); store.set('pteamAt', Date.now()); }
+}
+let teamsLoading = false;
+async function ensureTeams(){
+  if(teamsLoading || !bets.some(b => b.legs.some(l => l.player)) || Date.now() - store.get('pteamAt', 0) < 864e5) return;
+  teamsLoading = true;
+  try{ keepTeams(await sleeper('/players/nfl')); renderBets && renderBets(); }catch{} finally{ teamsLoading = false; }
 }
 
 /* ---------- polling + spoiler buffer ---------- */
@@ -604,6 +618,7 @@ async function poll(){
   clearTimeout(timer);
   if(polling && Date.now() - pollAt < 45e3) return;   // one at a time, unless the last one got stuck
   polling = true; pollAt = Date.now();
+  ensureTeams();
   let anyLive = false;
   try{
     const week = nfl ? nfl.week : 0;
@@ -614,6 +629,7 @@ async function poll(){
     const games = parseGames(sb);
     anyLive = Object.values(games).some(g => g.state === 'in');
     const glist = gameList(sb);
+    if(glist.length) curGlist = glist;
     const box = await betBoxes(glist);
     snaps.push({ t: Date.now(), week, matchups: Object.fromEntries(mu), games, glist, box });
     const cutoff = Date.now() - 180e3 - cfg.delay * 1000;
@@ -903,7 +919,17 @@ const findGame = (gl, b) => (gl || []).find(g => g.a === b.a && g.h === b.h) || 
 const boxCache = {};   // final box scores never change, so they are kept
 
 // a leg's game: its own for a multi across games, otherwise the bet's
-const legGame = (b, l) => b.multi && l.a && l.h ? l : b;
+const legGame = (b, l) => {
+  const base = b.multi && l.a && l.h ? l : b;
+  // the player's (or team's) actual game this week beats where the slip happened to list it
+  const t = l.player ? pteam[norm(l.player)] : l.team;
+  const gl = curGlist || (shown && shown.glist);
+  if(t && gl){
+    const e = x => ESPN_ABBR[x] || x, et = e(t);
+    if(![e(base.a), e(base.h)].includes(et)){ const g = gl.find(g => g.a === et || g.h === et); if(g) return { a: g.a, h: g.h }; }
+  }
+  return base;
+};
 function totalTDs(box){
   if(!box) return 0;
   let t = 0;
