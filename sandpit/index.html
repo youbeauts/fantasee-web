@@ -86,6 +86,9 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .tv .tvbetnote{color:var(--dim);font-size:15px;margin:8px 0 0}
 .welcome{display:none;background:var(--panel);border:2px solid var(--win);border-radius:16px;padding:20px 18px;margin-top:4px}
 .welcoming .welcome{display:block}
+.tkSetup{display:none}
+html.tickeronly.welcoming #home #app>.tkSetup{display:flex!important;align-items:center;gap:12px;min-height:100vh;box-sizing:border-box;padding:6px 14px;font-size:15px;color:var(--ink)}
+.tickeronly.welcoming .tkSetup a{color:var(--win);font-weight:700}
 .welcoming #app>*:not(.welcome):not(.brand):not(style){display:none!important}
 .welcome h2{display:block;font:800 30px/1.05 var(--num);color:var(--ink);letter-spacing:0;margin:0 0 6px}
 .welcome p{margin:0 0 14px;color:var(--dim)}
@@ -101,6 +104,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .betsonly #tabs,.betsonly #score,.betsonly #pickBox,.betsonly #boardBox,.betsonly #benchBox,.betsonly #opBox,.betsonly #myRows,
 .betsonly h2:has(#myProg),.betsonly label:has(#team),.betsonly label:has(#share),.betsonly #pip,.betsonly #pipB{display:none!important}
 </style>
+<div class="tkSetup" role="status"><b>Fantasee ticker</b><span>Pick your team first: <a href="./" target="_blank" rel="noopener">open Fantasee</a>, then this ticker fills in by itself.</span></div>
 <div class="remoteBar" id="remoteBar" role="status"><b>Setting up your TV</b> <span id="remoteMsg">Changes you make here show on the TV.</span></div>
 <section class="welcome" id="welcome" aria-label="Welcome">
   <div class="tvpair"><img class="tvqr" alt="QR code to set up Fantasee from your phone"><div><b>Set up from your phone</b><p>Point your phone camera at the code to pick your team and add bets with your phone. Your phone needs to be on the same Wi-Fi as the TV.</p><p class="tvurl"></p></div></div>
@@ -534,6 +538,8 @@ const espnBox = id => DEMO ? demo.summary(id) : viaEither('https://site.api.espn
 function showWelcome(err){
   clearTimeout(timer);
   document.documentElement.classList.add('welcoming');
+  // a ticker opened before setup: start as soon as the main page saves your team
+  if(document.documentElement.classList.contains('tickeronly')) addEventListener('storage', e => { if(e.key && /^slv:(user|mode|league)/.test(e.key)) location.reload(); });
   $('#wErr').textContent = err || '';
   $('#wUser').value = cfg.user || '';
 }
