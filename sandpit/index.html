@@ -543,7 +543,7 @@ async function viaEither(direct, proxied){
 const sleeper = p => DEMO ? demo.sleeper(p) : viaEither('https://api.sleeper.app/v1' + p, '/sleeper' + p);
 // ESPN fantasy: the apps pass these requests through themselves; a web page needs a relay (or the local server)
 const ESPN_F = 'https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl';
-const ESPN_RELAY = '';   // the web relay's address, once it's set up
+const ESPN_RELAY = 'https://fantasee-relay.lukasairways.workers.dev';   // Cloudflare Worker: relay/worker.js in the site repo
 async function espnF(p){
   try{ return await getJSON(ESPN_F + p); }
   catch(e){
