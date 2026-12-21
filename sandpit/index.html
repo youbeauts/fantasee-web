@@ -1817,6 +1817,19 @@ if(canFloat){
   $('#pipMini').addEventListener('click', () => switchShape('mini'));
   drawPip(); setInterval(drawPip, 400);
   pipVid.play().catch(() => {});
+  // iPhone freezes Safari after a while in the background, and the floating window can go black.
+  // When the page wakes (screen on, back in Safari, back online), redraw at once and restart the
+  // video if its stream stopped, so the window comes back to life without being closed and reopened.
+  const revive = () => {
+    drawPip();
+    if(!pipOn()) return;
+    const tr = pipVid.srcObject && pipVid.srcObject.getVideoTracks && pipVid.srcObject.getVideoTracks()[0];
+    if(!tr || tr.readyState === 'ended'){ try{ pipVid.srcObject = pipCv.captureStream(5); }catch{} }
+    if(pipVid.paused) pipVid.play().catch(() => {});
+  };
+  document.addEventListener('visibilitychange', () => { if(!document.hidden) revive(); });
+  for(const ev of ['pageshow', 'focus', 'online']) addEventListener(ev, revive);
+  pipVid.addEventListener('pause', () => { if(pipOn() && !document.hidden) pipVid.play().catch(() => {}); });
   const sync = () => { const on = pipOn(); $('#pipGo').textContent = on ? 'Stop floating' : 'Float score'; $('#pipGo').classList.toggle('on', on); };
   pipVid.addEventListener('enterpictureinpicture', sync); pipVid.addEventListener('leavepictureinpicture', sync);
   pipVid.addEventListener('webkitpresentationmodechanged', sync);
