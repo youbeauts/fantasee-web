@@ -565,6 +565,7 @@ function showWelcome(err){
   $('#wErr').textContent = err || '';
   $('#wUser').value = cfg.user || '';
 }
+let bootRetry = 0;
 async function boot(){
   $('#user').value = cfg.user || ''; $('#espnIds').value = cfg.espn.join(', '); $('#delay').value = cfg.delay; $('#dval').textContent = cfg.delay + 's';
   const root = document.documentElement;
@@ -593,12 +594,12 @@ async function boot(){
       if(!leagues.length && !cfg.espn.length) throw new Error('No ' + nfl.season + ' NFL leagues for ' + cfg.user);
     }
     // ESPN leagues sit alongside Sleeper ones; one that won't load doesn't stop the rest
-    const espnErr = [];
+    const espnErr = []; let espnNet = null;
     if(!leagueOnly) for(const id of cfg.espn){
       try{ leagues.push(await espnLeague(id, nfl.season)); }
-      catch(e){ espnErr.push(e.espnWeb ? e.message : /\b40[13]\b/.test(e.message) ? `ESPN league ${id} is private. Ask your league manager to make it viewable to the public.` : /\b404\b/.test(e.message) ? `No ESPN league with ID ${id} this season.` : `ESPN league ${id} didn't load: ${e.message}`); }
+      catch(e){ if(['no internet', 'unreachable', 'down', 'busy'].includes(whyDown(e))) espnNet = espnNet || e; espnErr.push(e.espnWeb ? e.message : /\b40[13]\b/.test(e.message) ? `ESPN league ${id} is private. Ask your league manager to make it viewable to the public.` : /\b404\b/.test(e.message) ? `No ESPN league with ID ${id} this season.` : `ESPN league ${id} didn't load: ${e.message}`); }
     }
-    if(!leagues.length) throw new Error(espnErr[0] || 'No leagues found');
+    if(!leagues.length) throw espnNet || new Error(espnErr[0] || 'No leagues found');
     if(espnErr.length) setTimeout(() => notice(espnErr.join(' '), 12000), 1500);
     for(const L of leagues){
       if(L.espn) continue;
@@ -609,9 +610,17 @@ async function boot(){
     }
     if(!ctx[cfg.league]) cfg.league = leagues[0].league_id;
     renderTabs();
-    await ensurePlayers();
+    try{ await ensurePlayers(); }catch{}   // names fill in on a later visit; scores still work
     poll();
   }catch(e){
+    // couldn't reach Sleeper or ESPN at all: say so plainly and keep trying
+    if(['no internet', 'unreachable', 'down', 'busy'].includes(whyDown(e))){
+      const who = /espn/i.test(e.message || '') ? 'ESPN' : 'Sleeper';
+      $('#dot').className = 'dot err';
+      setStat((whyDown(e) === 'no internet' ? 'No internet connection' : whyDown(e) === 'unreachable' ? `Can't reach ${who} right now` : `${who} isn't responding right now`) + '. Trying again in 30 seconds…');
+      clearTimeout(bootRetry); bootRetry = setTimeout(boot, 30000);
+      return;
+    }
     // a username typed on the welcome screen that Sleeper doesn't know: ask again
     if(!leagueOnly && !leagues.length && !cfg.user && cfg.espn.length){ showWelcome(e.message); return; }
     if(!leagueOnly && !leagues.length && /No Sleeper user|No \d+ NFL leagues/.test(e.message || '')){ showWelcome(e.message + '. Check the spelling, or use bets and NFL scores only.'); return; }
@@ -647,32 +656,71 @@ async function ensureTeams(){
 }
 
 /* ---------- polling + spoiler buffer ---------- */
-let pollAt = 0, pollNext = 0, polling = false;
+let pollAt = 0, pollNext = 0, polling = false, failStreak = 0, trouble = '', lastLive = false, lastGood = Date.now(), onlyNfl = false;
+// what went wrong, in words: "Sleeper isn't responding", "Can't reach ESPN", "No internet connection"
+function whyDown(e){
+  const m = (e && e.message) || '';
+  if(!navigator.onLine) return 'no internet';
+  if(e && (e.name === 'AbortError' || e instanceof TypeError)) return 'unreachable';
+  if(/^429\b/.test(m)) return 'busy';
+  if(/^5\d\d\b/.test(m)) return 'down';
+  if(/^40[13]\b/.test(m)) return 'private';
+  return 'error';
+}
+function troubleText(down){
+  if(!down.length) return '';
+  if(!navigator.onLine) return 'No internet connection';
+  const who = new Set(down.map(d => d.nfl ? 'NFL scores' : d.L ? (d.L.espn ? 'ESPN' : 'Sleeper') : 'Sleeper'));
+  const kind = whyDown(down[0].e);
+  const names = [...who].join(' and ');
+  const are = who.size > 1 || who.has('NFL scores');
+  const lead = kind === 'busy' ? `${names} ${are ? 'are' : 'is'} busy` : kind === 'private' ? `${names} won't share this league` : kind === 'unreachable' ? `Can't reach ${names}` : `${names} ${are ? "aren't" : "isn't"} responding`;
+  const some = down.filter(d => d.L).length;
+  const part = some && some < leagues.length ? ` (${down.filter(d => d.L).map(d => d.L.name.trim()).join(', ')})` : '';
+  return lead + part;
+}
+const agoText = t => { const s = Math.round((Date.now() - t) / 1000); return s < 90 ? `${s}s ago` : s < 5400 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`; };
 async function poll(){
   clearTimeout(timer);
   if(polling && Date.now() - pollAt < 45e3) return;   // one at a time, unless the last one got stuck
   polling = true; pollAt = Date.now();
   ensureTeams();
-  let anyLive = false;
+  let anyLive = false, ok = false;
   try{
     const week = nfl ? nfl.week : 0;
+    const prev = snaps[snaps.length - 1];
+    const down = [];
+    // each league on its own: one that won't answer keeps its last scores and doesn't hold up the others
     const [mu, sb] = await Promise.all([
-      Promise.all(leagues.map(L => (L.espn ? espnMatchups(L) : sleeper(`/league/${L.league_id}/matchups/${week}`)).then(m => [L.league_id, m]))),
-      espn().catch(() => null)
+      Promise.all(leagues.map(L => (L.espn ? espnMatchups(L) : sleeper(`/league/${L.league_id}/matchups/${week}`))
+        .then(m => [L.league_id, m])
+        .catch(e => { down.push({ L, e }); return [L.league_id, (prev && prev.matchups[L.league_id]) || []]; }))),
+      espn().catch(e => { down.push({ nfl: true, e }); return null; })
     ]);
-    const games = parseGames(sb);
+    const allDown = leagues.length && down.filter(d => d.L).length === leagues.length;
+    // NFL scores down: keep the last game clocks and bet progress instead of blanking them
+    const games = sb ? parseGames(sb) : (prev ? prev.games : {});
+    const glist = sb ? gameList(sb) : (prev ? prev.glist : []);
     anyLive = Object.values(games).some(g => g.state === 'in');
-    const glist = gameList(sb);
     if(glist.length) curGlist = glist;
-    const box = await betBoxes(glist);
-    snaps.push({ t: Date.now(), week, matchups: Object.fromEntries(mu), games, glist, box });
+    const box = sb ? await betBoxes(glist) : (prev ? prev.box : {});
+    trouble = troubleText(down);
+    lastLive = anyLive || (lastLive && down.length > 0);
+    if(allDown && !(leagues.length === 0)){ failStreak++; }
+    else{
+      snaps.push({ t: Date.now(), week, matchups: Object.fromEntries(mu), games, glist, box });
+      ok = !down.length;
+    }
+    if(ok){ failStreak = 0; lastGood = Date.now(); } else if(!allDown) failStreak = Math.max(1, failStreak);
+    onlyNfl = down.length > 0 && down.every(d => d.nfl);
     const cutoff = Date.now() - 180e3 - cfg.delay * 1000;
     while(snaps.length > 2 && snaps[1].t < cutoff) snaps.shift();
-    $('#dot').className = 'dot ' + (anyLive ? 'live' : 'ok');
+    $('#dot').className = 'dot ' + (trouble ? 'err' : anyLive ? 'live' : 'ok');
     tick();
-  }catch(e){ fail(e, true); }
+  }catch(e){ failStreak++; trouble = troubleText([{ e }]); tick(); }
   polling = false;
-  const wait = DEMO ? 4000 : anyLive ? 20000 : 120000;
+  // after a failure try again soon (30s, 60s, then every 2 minutes); otherwise every 20s during games
+  const wait = DEMO ? 4000 : failStreak ? Math.min(120000, 30000 * 2 ** (failStreak - 1)) : anyLive ? 20000 : 120000;
   pollNext = Date.now() + wait;
   timer = setTimeout(poll, wait);
 }
@@ -695,10 +743,16 @@ function pick(){
 
 function tick(){
   pollIfLate();
-  const s = pick(); if(!s) return;
+  const s = pick();
+  if(!s){ if(trouble) setStat(trouble + '. Trying again…'); return; }
   if(s !== shown){ diff(shown, s); shown = s; render(); }
   const age = Math.round((Date.now() - s.t) / 1000);
   if(Date.now() < statHold) return;
+  if(trouble){
+    $('#dot').className = 'dot err';
+    setStat(onlyNfl ? `${trouble}: game clocks and bets are from ${agoText(lastGood)}. Fantasy scores are live. Trying again…` : `${trouble}. Showing scores from ${agoText(lastGood)}, trying again…`);
+    return;
+  }
   // after the phone slept, the newest scores are held back by the spoiler delay for a moment
   const late = cfg.delay && age > cfg.delay + 150;
   setStat((late ? `Catching up after a pause · new scores in under ${cfg.delay}s` : cfg.delay ? `Showing data from ${age}s ago` : 'Live') + (viaProxy ? ' · via local server' : '') + (DEMO ? ' · demo data' : ''));
