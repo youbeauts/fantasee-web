@@ -86,6 +86,8 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .tv .tvbetnote{color:var(--dim);font-size:15px;margin:8px 0 0}
 .welcome{display:none;background:var(--panel);border:2px solid var(--win);border-radius:16px;padding:20px 18px;margin-top:4px}
 .welcoming .welcome{display:block}
+.welcome .whint{margin:6px 0 0;font-size:13px;color:var(--dim)}
+#wEspnForm{margin-top:12px}
 .tkSetup{display:none}
 html.tickeronly.welcoming #home #app>.tkSetup{display:flex!important;align-items:center;gap:12px;min-height:100vh;box-sizing:border-box;padding:6px 14px;font-size:15px;color:var(--ink)}
 .tickeronly.welcoming .tkSetup a{color:var(--win);font-weight:700}
@@ -113,7 +115,10 @@ html.tickeronly.welcoming #home #app>.tkSetup{display:flex!important;align-items
   <form id="wForm"><input id="wUser" placeholder="Your Sleeper username" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Your Sleeper username"><button class="go" type="submit">Go</button></form>
   <p class="err" id="wErr"></p>
   <div class="or">or</div>
-  <button class="alt" id="wBets" type="button">I don't use Sleeper: just bets and NFL scores</button>
+  <form id="wEspnForm"><input id="wEspn" placeholder="ESPN league link or league ID" autocomplete="off" autocapitalize="none" spellcheck="false" inputmode="url" aria-label="ESPN league link or league ID"><button class="go" type="submit">Go</button></form>
+  <p class="whint">On ESPN? Open your league on espn.com and copy the link (it has <b>leagueId=</b> in it). For now the league needs to be viewable to the public.</p>
+  <div class="or">or</div>
+  <button class="alt" id="wBets" type="button">Just bets and NFL scores</button>
   <small>Your username and bets stay on this device. Fantasee only counts visits, anonymously.</small>
 </section>
 <section class="bar" aria-label="Leagues and controls">
@@ -375,6 +380,7 @@ details[open] summary h2::after{content:'Hide'}
 </style>
 <section class="settings" aria-label="Settings">
   <label>Sleeper username<input type="text" id="user" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Add yours for fantasy scores"></label>
+  <label>ESPN leagues<input type="text" id="espnIds" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Paste an ESPN league link or ID"></label>
   <label>Your team in this league<select id="team"></select></label>
   <label>Share with your league<button id="share" type="button">Copy league link</button></label>
   <label class="andr">Bubble size<select id="aBubble"><option value="44">Small</option><option value="56">Medium</option><option value="72">Large</option></select></label>
@@ -513,6 +519,10 @@ if(DEMO && !cfg.user && cfg.mode !== 'bets') cfg.user = 'demo';   // demo data n
 cfg.speed = qs.has('speed') && isFinite(+qs.get('speed')) ? Math.max(0, Math.min(400, +qs.get('speed'))) : store.get('speed', 60);
 const speedName = v => v === 0 ? 'Paused' : v <= 30 ? 'Slow' : v <= 80 ? 'Normal' : v <= 130 ? 'Fast' : 'Very fast';
 let leagueOnly = qs.get('league');
+// ESPN leagues: saved IDs, plus ?espn=ID from a shared link (not saved until they pick a team)
+const espnId = v => { const m = String(v || '').match(/leagueId=(\d+)/i) || String(v || '').match(/^\s*(\d{3,12})\s*$/); return m ? m[1] : null; };
+cfg.espn = store.get('espn', []).filter(Boolean);
+if(qs.get('espn') && espnId(qs.get('espn')) && !cfg.espn.includes(espnId(qs.get('espn')))) cfg.espn = [...cfg.espn, espnId(qs.get('espn'))];
 if(leagueOnly) cfg.league = leagueOnly;
 let nfl = null, leagues = [], ctx = {}, players = store.get('players', {}), snaps = [], shown = null, events = [], timer = null, viaProxy = false;
 
@@ -531,6 +541,18 @@ async function viaEither(direct, proxied){
   return getJSON(proxied);
 }
 const sleeper = p => DEMO ? demo.sleeper(p) : viaEither('https://api.sleeper.app/v1' + p, '/sleeper' + p);
+// ESPN fantasy: the apps pass these requests through themselves; a web page needs a relay (or the local server)
+const ESPN_F = 'https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl';
+const ESPN_RELAY = '';   // the web relay's address, once it's set up
+async function espnF(p){
+  try{ return await getJSON(ESPN_F + p); }
+  catch(e){
+    if(!(e instanceof TypeError)) throw e;
+    if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname) || REMOTE) return getJSON('/espnf' + p);
+    if(ESPN_RELAY) return getJSON(ESPN_RELAY + p);
+    const er = new Error('ESPN leagues work in the Fantasee Android, Windows and Fire TV apps. On the web they need a relay that is not set up yet.'); er.espnWeb = true; throw er;
+  }
+}
 const espn = () => DEMO ? demo.espn() : viaEither('https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard', '/espn');
 const espnBox = id => DEMO ? demo.summary(id) : viaEither('https://site.api.espn.com/apis/site/v2/sports/football/nfl/summary?event=' + encodeURIComponent(id), '/espn-summary?event=' + encodeURIComponent(id));
 
@@ -544,10 +566,11 @@ function showWelcome(err){
   $('#wUser').value = cfg.user || '';
 }
 async function boot(){
-  $('#user').value = cfg.user || ''; $('#delay').value = cfg.delay; $('#dval').textContent = cfg.delay + 's';
+  $('#user').value = cfg.user || ''; $('#espnIds').value = cfg.espn.join(', '); $('#delay').value = cfg.delay; $('#dval').textContent = cfg.delay + 's';
   const root = document.documentElement;
-  root.classList.toggle('betsonly', !leagueOnly && !cfg.user && cfg.mode === 'bets');
-  if(!leagueOnly && !cfg.user && cfg.mode !== 'bets'){ showWelcome(); return; }
+  const anyLeague = leagueOnly || cfg.user || cfg.espn.length;
+  root.classList.toggle('betsonly', !anyLeague && cfg.mode === 'bets');
+  if(!anyLeague && cfg.mode !== 'bets'){ showWelcome(); return; }
   root.classList.remove('welcoming');
   if(root.classList.contains('betsonly')){
     leagues = []; ctx = {}; cfg.league = null;
@@ -558,17 +581,27 @@ async function boot(){
     setStat('Finding your leagues…');
     let u = { user_id: null };
     nfl = await sleeper('/state/nfl');
+    leagues = [];
     if(leagueOnly){
       const L = await sleeper('/league/' + encodeURIComponent(leagueOnly));
       if(!L || !L.league_id) throw new Error('No Sleeper league with ID ' + leagueOnly);
       leagues = [L];
-    }else{
+    }else if(cfg.user){
       u = await sleeper('/user/' + encodeURIComponent(cfg.user));
       if(!u || !u.user_id) throw new Error('No Sleeper user called "' + cfg.user + '"');
       leagues = (await sleeper(`/user/${u.user_id}/leagues/nfl/${nfl.season}`)) || [];
-      if(!leagues.length) throw new Error('No ' + nfl.season + ' NFL leagues for ' + cfg.user);
+      if(!leagues.length && !cfg.espn.length) throw new Error('No ' + nfl.season + ' NFL leagues for ' + cfg.user);
     }
+    // ESPN leagues sit alongside Sleeper ones; one that won't load doesn't stop the rest
+    const espnErr = [];
+    if(!leagueOnly) for(const id of cfg.espn){
+      try{ leagues.push(await espnLeague(id, nfl.season)); }
+      catch(e){ espnErr.push(e.espnWeb ? e.message : /\b40[13]\b/.test(e.message) ? `ESPN league ${id} is private. Ask your league manager to make it viewable to the public.` : /\b404\b/.test(e.message) ? `No ESPN league with ID ${id} this season.` : `ESPN league ${id} didn't load: ${e.message}`); }
+    }
+    if(!leagues.length) throw new Error(espnErr[0] || 'No leagues found');
+    if(espnErr.length) setTimeout(() => notice(espnErr.join(' '), 12000), 1500);
     for(const L of leagues){
+      if(L.espn) continue;
       const [rosters, users] = await Promise.all([sleeper(`/league/${L.league_id}/rosters`), sleeper(`/league/${L.league_id}/users`)]);
       const mine = rosters.find(r => r.owner_id === u.user_id || (r.co_owners || []).includes(u.user_id));
       const saved = store.get('team:' + L.league_id, null);
@@ -580,6 +613,7 @@ async function boot(){
     poll();
   }catch(e){
     // a username typed on the welcome screen that Sleeper doesn't know: ask again
+    if(!leagueOnly && !leagues.length && !cfg.user && cfg.espn.length){ showWelcome(e.message); return; }
     if(!leagueOnly && !leagues.length && /No Sleeper user|No \d+ NFL leagues/.test(e.message || '')){ showWelcome(e.message + '. Check the spelling, or use bets and NFL scores only.'); return; }
     fail(e);
   }
@@ -623,7 +657,7 @@ async function poll(){
   try{
     const week = nfl ? nfl.week : 0;
     const [mu, sb] = await Promise.all([
-      Promise.all(leagues.map(L => sleeper(`/league/${L.league_id}/matchups/${week}`).then(m => [L.league_id, m]))),
+      Promise.all(leagues.map(L => (L.espn ? espnMatchups(L) : sleeper(`/league/${L.league_id}/matchups/${week}`)).then(m => [L.league_id, m]))),
       espn().catch(() => null)
     ]);
     const games = parseGames(sb);
@@ -693,6 +727,59 @@ function gameList(sb){
   }).filter(Boolean);
 }
 const ESPN_ABBR = { WAS: 'WSH' };
+
+/* ---------- ESPN leagues, turned into the same shape as Sleeper's ---------- */
+const ESPN_PRO = { 1: 'ATL', 2: 'BUF', 3: 'CHI', 4: 'CIN', 5: 'CLE', 6: 'DAL', 7: 'DEN', 8: 'DET', 9: 'GB', 10: 'TEN', 11: 'IND', 12: 'KC', 13: 'LV', 14: 'LAR', 15: 'MIA', 16: 'MIN', 17: 'NE', 18: 'NO', 19: 'NYG', 20: 'NYJ', 21: 'PHI', 22: 'ARI', 23: 'PIT', 24: 'LAC', 25: 'SF', 26: 'SEA', 27: 'TB', 28: 'WSH', 29: 'CAR', 30: 'JAX', 33: 'BAL', 34: 'HOU' };
+const ESPN_POS = { 1: 'QB', 2: 'RB', 3: 'WR', 4: 'TE', 5: 'K', 16: 'DEF' };
+// lineup slots in the order Fantasee lists starters, with the label each one shows
+const ESPN_SLOTS = [[0, 'QB'], [1, 'TQB'], [2, 'RB'], [3, 'RB/WR'], [4, 'WR'], [5, 'WR/TE'], [6, 'TE'], [23, 'FLEX'], [7, 'SUPER_FLEX'], [16, 'DEF'], [17, 'K'], [18, 'P'], [19, 'HC'], [8, 'DT'], [9, 'DE'], [10, 'LB'], [11, 'DL'], [12, 'CB'], [13, 'S'], [14, 'DB'], [15, 'IDP']];
+const espnTeamName = t => t.name || [t.location, t.nickname].filter(Boolean).join(' ').trim() || t.abbrev || 'Team ' + t.id;
+async function espnLeague(id, season){
+  const d = await espnF(`/seasons/${season}/segments/0/leagues/${id}?view=mTeam&view=mSettings&view=mStatus`);
+  if(!d || !Array.isArray(d.teams) || !d.teams.length) throw new Error('404 no teams');
+  const counts = (d.settings && d.settings.rosterSettings && d.settings.rosterSettings.lineupSlotCounts) || {};
+  const slots = [], labels = [];
+  for(const [sid, lab] of ESPN_SLOTS) for(let k = 0; k < (+counts[sid] || 0); k++){ slots.push(sid); labels.push(lab); }
+  const lid = 'espn:' + id;
+  const L = { league_id: lid, name: (d.settings && d.settings.name) || 'ESPN league ' + id, roster_positions: labels, espn: { id, season, slots } };
+  const users = d.teams.map(t => ({ user_id: 'et' + t.id, display_name: t.abbrev || 'Team ' + t.id, metadata: { team_name: espnTeamName(t) } }));
+  const rosters = d.teams.map(t => ({ roster_id: t.id, owner_id: 'et' + t.id, players: [] }));
+  ctx[lid] = { L, rosters, users, myRid: store.get('team:' + lid, null) };
+  return L;
+}
+function espnPid(p){
+  if(p.defaultPositionId === 16) return ESPN_PRO[p.proTeamId] || 'DST';   // a D/ST counts as its team, like Sleeper
+  const id = 'e' + p.id;
+  if(!players[id]) players[id] = { n: p.fullName || ((p.firstName || '') + ' ' + (p.lastName || '')).trim(), p: ESPN_POS[p.defaultPositionId] || '', t: ESPN_PRO[p.proTeamId] || null };
+  return id;
+}
+function espnSide(L, side, mid, sp){
+  const r = side.rosterForCurrentScoringPeriod || side.rosterForMatchupPeriod || {};
+  const pts = {}, all = [], bySlot = {};
+  for(const e of r.entries || []){
+    const pe = e.playerPoolEntry || {}, p = pe.player || {};
+    const pid = espnPid(p);
+    all.push(pid);
+    const st = (p.stats || []).find(x => x.scoringPeriodId === sp && x.statSourceId === 0 && x.statSplitTypeId === 1);
+    pts[pid] = typeof pe.appliedStatTotal === 'number' ? pe.appliedStatTotal : st ? st.appliedTotal || 0 : 0;
+    if(e.lineupSlotId !== 20 && e.lineupSlotId !== 21) (bySlot[e.lineupSlotId] = bySlot[e.lineupSlotId] || []).push(pid);
+  }
+  // starters in the league's slot order so they line up with the slot labels; anything unexpected goes on the end
+  const starters = L.espn.slots.map(sid => (bySlot[sid] || []).shift() || '0');
+  for(const rest of Object.values(bySlot)) starters.push(...rest);
+  const sum = starters.reduce((a, id) => a + (pts[id] || 0), 0);
+  const total = typeof side.totalPointsLive === 'number' ? side.totalPointsLive : typeof side.totalPoints === 'number' && (side.totalPoints || !all.length) ? side.totalPoints : sum;
+  return { roster_id: side.teamId, matchup_id: mid, starters, players: all, starters_points: starters.map(id => pts[id] || 0), players_points: pts, points: total };
+}
+async function espnMatchups(L){
+  const { id, season } = L.espn;
+  const d = await espnF(`/seasons/${season}/segments/0/leagues/${id}?view=mMatchupScore&view=mScoreboard&view=mStatus`);
+  const st = d.status || {};
+  const mp = st.currentMatchupPeriod || d.scoringPeriodId, sp = d.scoringPeriodId || st.latestScoringPeriod;
+  const out = [];
+  (d.schedule || []).filter(m => m.matchupPeriodId === mp).forEach((m, i) => { for(const side of [m.home, m.away]) if(side && side.teamId != null) out.push(espnSide(L, side, i, sp)); });
+  return out;
+}
 const gameFor = team => team && shown && shown.games[ESPN_ABBR[team] || team];
 
 /* ---------- scoring events ---------- */
@@ -1750,6 +1837,23 @@ $('#user').addEventListener('change', e => {
   leagueOnly = null;
   ctx = {}; leagues = []; snaps = []; shown = null; events = []; clearTimeout(timer); boot();
 });
+// ESPN league IDs or links, comma separated
+$('#espnIds').addEventListener('change', e => {
+  const ids = [...new Set(e.target.value.split(/[,\s]+/).map(espnId).filter(Boolean))];
+  cfg.espn = ids; store.set('espn', ids); e.target.value = ids.join(', ');
+  if(ids.length && !cfg.user) { cfg.mode = 'espn'; store.set('mode', 'espn'); }
+  store.set('league', null); cfg.league = null; leagueOnly = null;
+  ctx = {}; leagues = []; snaps = []; shown = null; events = []; clearTimeout(timer); boot();
+});
+$('#wEspnForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const id = espnId($('#wEspn').value);
+  if(!id){ $('#wErr').textContent = "That doesn't look like an ESPN league. Paste the league's link from espn.com, or just its leagueId number."; return; }
+  track('welcome-espn');
+  cfg.espn = [id]; store.set('espn', cfg.espn); cfg.mode = 'espn'; store.set('mode', 'espn'); store.set('league', null); cfg.league = null;
+  ctx = {}; leagues = []; snaps = []; shown = null; events = [];
+  $('#wErr').textContent = ''; setStat('Finding your ESPN league…'); boot();
+});
 // welcome screen
 $('#wForm').addEventListener('submit', e => {
   e.preventDefault();
@@ -1762,17 +1866,20 @@ $('#wForm').addEventListener('submit', e => {
 });
 $('#wBets').addEventListener('click', () => {
   track('welcome-bets-only');
-  cfg.user = null; cfg.mode = 'bets'; store.set('user', null); store.set('mode', 'bets');
+  cfg.user = null; cfg.mode = 'bets'; store.set('user', null); store.set('mode', 'bets'); cfg.espn = []; store.set('espn', []);
   ctx = {}; leagues = []; snaps = []; shown = null; events = []; boot();
 });
 const chooseTeam = e => {
   const c = ctx[cfg.league]; if(!c) return;
   c.myRid = e.target.value === '' ? null : +e.target.value;
   store.set('team:' + cfg.league, c.myRid);
+  // an ESPN league opened from a shared link: keep it once they've picked their team
+  if(String(cfg.league).startsWith('espn:')){ const saved = store.get('espn', []), id = cfg.league.slice(5); if(!saved.includes(id)) store.set('espn', [...saved, id]); }
   events = []; flashes = {}; tickHTML = ''; renderPickers(); render();
 };
 $('#share').addEventListener('click', async () => {
-  const link = location.origin + location.pathname + '?league=' + encodeURIComponent(cfg.league || '');
+  const lg = cfg.league || '';
+  const link = location.origin + location.pathname + (lg.startsWith('espn:') ? '?espn=' + encodeURIComponent(lg.slice(5)) : '?league=' + encodeURIComponent(lg));
   try{ await navigator.clipboard.writeText(link); $('#share').textContent = 'Link copied'; }
   catch{ $('#share').textContent = link; }
   setTimeout(() => { $('#share').textContent = 'Copy league link'; }, 4000);
