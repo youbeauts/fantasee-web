@@ -365,8 +365,8 @@ details[open] summary h2::after{content:'Hide'}
 @keyframes snowfall{to{transform:translate(var(--x),104vh)}}
 .compact #snow,.tickeronly #snow,.minionly #snow,.reduce #snow{display:none}
 @media (prefers-reduced-motion:reduce){#snow{display:none}}
-.xmas .brand{position:relative}
-.xmas .brand::before{content:"";position:absolute;left:61.5%;top:-19%;width:14.5%;aspect-ratio:1;transform:rotate(12deg);pointer-events:none;
+.xmas .brand{position:relative;margin-top:12px}
+.xmas .brand::before{content:"";position:absolute;left:60%;top:-31%;width:15.5%;aspect-ratio:1;transform:none;pointer-events:none;
   background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath d='M14 74 C22 40 44 14 72 16 C84 17 90 30 88 46 C80 36 72 34 66 40 C76 52 80 64 82 74 Z' fill='%23d9232f'/%3E%3Cpath d='M30 52 C40 34 56 24 70 24' stroke='%23ff6b74' stroke-width='5' fill='none' stroke-linecap='round' opacity='.6'/%3E%3Crect x='6' y='68' width='84' height='20' rx='10' fill='%23fff'/%3E%3Ccircle cx='88' cy='50' r='11' fill='%23fff'/%3E%3C/svg%3E") center/contain no-repeat;filter:drop-shadow(0 3px 4px rgba(0,0,0,.45))}
 .compact .brand::before,.boardonly .brand::before{display:none}
 .xmas .score{position:relative}
