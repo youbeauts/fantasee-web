@@ -360,9 +360,8 @@ details[open] summary h2::after{content:'Hide'}
 .ticker .tag .tmsg{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:var(--win);color:#05080e;font:800 15px var(--num);letter-spacing:.5px}
 .ticker .tag.msg .tmsg{display:flex}
 /* Christmas look (html.xmas): snow, a Santa hat on the logo, fairy lights on the score, candy-cane ticker edge */
-#snow{position:fixed;inset:0;pointer-events:none;z-index:4;overflow:hidden}
-#snow i{position:absolute;top:-12px;width:var(--s);height:var(--s);border-radius:50%;background:#fff;animation:snowfall var(--d) linear infinite}
-@keyframes snowfall{to{transform:translate(var(--x),104vh)}}
+#snow{position:fixed;inset:0;pointer-events:none;z-index:4;display:block}
+#snow{width:100%;height:100%}
 .compact #snow,.tickeronly #snow,.minionly #snow,.reduce #snow{display:none}
 @media (prefers-reduced-motion:reduce){#snow{display:none}}
 .xmas .brand{position:relative;margin-top:12px}
@@ -555,17 +554,29 @@ let XMAS = XMAS_SEASON && store.get('xmas', 'on') !== 'off';
 function applyXmas(){
   document.documentElement.classList.toggle('xmasseason', XMAS_SEASON);
   document.documentElement.classList.toggle('xmas', XMAS);
+  // snow drawn on one canvas each screen refresh: smooth on any computer, and it stops when the page is hidden
   let s = document.getElementById('snow');
   if(XMAS && !s){
-    s = document.createElement('div'); s.id = 'snow'; s.setAttribute('aria-hidden', 'true');
-    for(let i = 0; i < 34; i++){
-      const f = document.createElement('i'), z = Math.random();
-      f.style.cssText = `left:${(Math.random() * 100).toFixed(1)}%;--s:${(3 + z * 4).toFixed(1)}px;--d:${(10 + (1 - z) * 12).toFixed(1)}s;--x:${Math.round(Math.random() * 80 - 40)}px;animation-delay:-${(Math.random() * 22).toFixed(1)}s;opacity:${(.3 + z * .5).toFixed(2)}`;
-      s.appendChild(f);
-    }
+    s = document.createElement('canvas'); s.id = 'snow'; s.setAttribute('aria-hidden', 'true');
     document.body.appendChild(s);
+    const c = s.getContext('2d'), flakes = [];
+    let W = 0, H = 0, last = 0;
+    const size = () => { const d = Math.min(1.5, devicePixelRatio || 1); W = innerWidth; H = innerHeight; s.width = Math.round(W * d); s.height = Math.round(H * d); c.setTransform(d, 0, 0, d, 0, 0); };
+    size(); addEventListener('resize', size);
+    for(let i = 0; i < 40; i++){ const z = Math.random(); flakes.push({ x: Math.random(), y: Math.random() * H, r: 1.5 + z * 2.2, v: 18 + z * 34, a: .3 + z * .5, ph: Math.random() * 6.3, sw: 8 + Math.random() * 18 }); }
+    const frame = t => {
+      if(!XMAS){ s.remove(); return; }
+      requestAnimationFrame(frame);
+      const dt = Math.min(.1, last ? (t - last) / 1000 : 0); last = t;
+      if(document.hidden || !s.offsetWidth) return;
+      c.clearRect(0, 0, W, H); c.fillStyle = '#fff';
+      for(const f of flakes){
+        f.y += f.v * dt; if(f.y > H + 6){ f.y = -6; f.x = Math.random(); }
+        c.globalAlpha = f.a; c.beginPath(); c.arc(f.x * W + Math.sin(t / 1600 + f.ph) * f.sw, f.y, f.r, 0, 6.283); c.fill();
+      }
+    };
+    requestAnimationFrame(frame);
   }
-  if(s) s.hidden = !XMAS;
 }
 applyXmas();
 const speedName = v => v === 0 ? 'Paused' : v <= 30 ? 'Slow' : v <= 80 ? 'Normal' : v <= 130 ? 'Fast' : 'Very fast';
