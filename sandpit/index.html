@@ -158,6 +158,7 @@ select{background:var(--bg);border:1px solid var(--line);border-radius:8px;paddi
 </style>
 <div class="pick" id="pickBox" hidden><label>Which team is yours?<select id="pickSel"></select></label></div>
 <section class="score" id="score" aria-live="polite">
+  <div class="po" id="poBox" hidden><span class="pob" id="poName"></span><span class="pos" id="poStake"></span></div>
   <div class="sides">
     <div class="side"><div class="tn" id="myName">—</div><div class="pts" id="myPts">0.0</div><div class="left" id="myLeft"></div></div>
     <div class="vs">VS</div>
@@ -365,10 +366,21 @@ details[open] summary h2::after{content:'Hide'}
 .compact #snow,.tickeronly #snow,.minionly #snow,.reduce #snow{display:none}
 @media (prefers-reduced-motion:reduce){#snow{display:none}}
 .xmas .brand{position:relative}
-.xmas .brand::before{content:"";position:absolute;left:var(--hatx,17.5%);top:-17%;width:13%;aspect-ratio:1;transform:rotate(-18deg);pointer-events:none;
+.xmas .brand::before{content:"";position:absolute;left:61.5%;top:-19%;width:14.5%;aspect-ratio:1;transform:rotate(12deg);pointer-events:none;
   background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath d='M14 74 C22 40 44 14 72 16 C84 17 90 30 88 46 C80 36 72 34 66 40 C76 52 80 64 82 74 Z' fill='%23d9232f'/%3E%3Cpath d='M30 52 C40 34 56 24 70 24' stroke='%23ff6b74' stroke-width='5' fill='none' stroke-linecap='round' opacity='.6'/%3E%3Crect x='6' y='68' width='84' height='20' rx='10' fill='%23fff'/%3E%3Ccircle cx='88' cy='50' r='11' fill='%23fff'/%3E%3C/svg%3E") center/contain no-repeat;filter:drop-shadow(0 3px 4px rgba(0,0,0,.45))}
 .compact .brand::before,.boardonly .brand::before{display:none}
 .xmas .score{position:relative}
+/* fantasy finals: gold card, round badge and what's at stake */
+.po{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 10px}
+.po[hidden]{display:none}
+.pob{font:800 15px/1 var(--num);letter-spacing:1.5px;text-transform:uppercase;color:#1a1204;background:linear-gradient(180deg,#ffe08a,#f2b632);padding:6px 10px 5px;border-radius:6px}
+.pos{font-size:13px;color:#f5d27a}
+.po.cons .pob{background:var(--line);color:var(--ink)}.po.cons .pos{color:var(--dim)}
+.score.finals{border-color:#c9972b;box-shadow:inset 0 0 0 1px rgba(245,196,81,.25),0 0 24px rgba(245,196,81,.12)}
+.score.finals .margin i{background:linear-gradient(90deg,var(--win),#ffd25a)}
+.compact .po{margin-bottom:6px}.compact .pob{font-size:13px}.compact .pos{font-size:12px}
+.ttrack .fin{color:#ffd25a;font-weight:700}
+
 .xmas .score::before{content:"";position:absolute;left:14px;right:14px;top:-6px;height:12px;pointer-events:none;
   background:radial-gradient(circle,#ff4d5a 4px,transparent 4.5px) 0 0/48px 12px repeat-x,radial-gradient(circle,#2ee6a6 4px,transparent 4.5px) 16px 0/48px 12px repeat-x,radial-gradient(circle,#ffd25a 4px,transparent 4.5px) 32px 0/48px 12px repeat-x;
   animation:twinkle 1.6s steps(2) infinite}
@@ -649,6 +661,7 @@ async function boot(){
     }
     if(!ctx[cfg.league]) cfg.league = leagues[0].league_id;
     renderTabs();
+    loadBrackets();
     try{ await ensurePlayers(); }catch{}   // names fill in on a later visit; scores still work
     poll();
   }catch(e){
@@ -724,6 +737,7 @@ async function poll(){
   if(polling && Date.now() - pollAt < 45e3) return;   // one at a time, unless the last one got stuck
   polling = true; pollAt = Date.now();
   ensureTeams();
+  if(bracketsAt && Date.now() - bracketsAt > 3600e3) loadBrackets();
   let anyLive = false, ok = false;
   try{
     const week = nfl ? nfl.week : 0;
@@ -834,7 +848,7 @@ async function espnLeague(id, season){
   const slots = [], labels = [];
   for(const [sid, lab] of ESPN_SLOTS) for(let k = 0; k < (+counts[sid] || 0); k++){ slots.push(sid); labels.push(lab); }
   const lid = 'espn:' + id;
-  const L = { league_id: lid, name: (d.settings && d.settings.name) || 'ESPN league ' + id, roster_positions: labels, espn: { id, season, slots } };
+  const L = { league_id: lid, name: (d.settings && d.settings.name) || 'ESPN league ' + id, roster_positions: labels, espn: { id, season, slots, reg: +(((d.settings || {}).scheduleSettings || {}).matchupPeriodCount) || 0, pteams: +(((d.settings || {}).scheduleSettings || {}).playoffTeamCount) || 0 } };
   const users = d.teams.map(t => ({ user_id: 'et' + t.id, display_name: t.abbrev || 'Team ' + t.id, metadata: { team_name: espnTeamName(t) } }));
   const rosters = d.teams.map(t => ({ roster_id: t.id, owner_id: 'et' + t.id, players: [] }));
   ctx[lid] = { L, rosters, users, myRid: store.get('team:' + lid, null) };
@@ -870,7 +884,8 @@ async function espnMatchups(L){
   const st = d.status || {};
   const mp = st.currentMatchupPeriod || d.scoringPeriodId, sp = d.scoringPeriodId || st.latestScoringPeriod;
   const out = [];
-  (d.schedule || []).filter(m => m.matchupPeriodId === mp).forEach((m, i) => { for(const side of [m.home, m.away]) if(side && side.teamId != null) out.push(espnSide(L, side, i, sp)); });
+  L.espn.mp = mp;
+  (d.schedule || []).filter(m => m.matchupPeriodId === mp).forEach((m, i) => { for(const side of [m.home, m.away]) if(side && side.teamId != null) out.push({ ...espnSide(L, side, i, sp), tier: m.playoffTierType || 'NONE' }); });
   return out;
 }
 const gameFor = team => team && shown && shown.games[ESPN_ABBR[team] || team];
@@ -953,6 +968,49 @@ const progress = m => {
   return c;
 };
 
+/* ---------- fantasy finals ---------- */
+function roundName(r, R, p){
+  if(p === 1 || (p == null && r >= R)) return { name: 'Grand final', short: 'Grand final', stakes: 'Winner takes the title 🏆' };
+  if(p === 3) return { name: '3rd place play-off', short: '3rd place', stakes: 'Playing for third' };
+  if(p) return { name: p + 'th place play-off', short: p + 'th place', stakes: 'Playing for ' + p + 'th' };
+  if(r === R - 1) return { name: 'Semi-final', short: 'Semi-final', stakes: 'Winner goes to the grand final' };
+  if(r === R - 2) return { name: 'Quarter-final', short: 'Quarter-final', stakes: 'Winner goes to the semis' };
+  return { name: 'Finals round ' + r, short: 'Finals R' + r, stakes: 'Winner goes through' };
+}
+const CONS = { name: 'Consolation bracket', short: 'Consolation', stakes: 'Playing for pride', cons: true };
+function finals(lid, me){
+  const c = ctx[lid]; if(!c || !me || c.myRid == null || !shown) return null;
+  const L = c.L;
+  if(L.espn){
+    const { reg, mp, pteams } = L.espn;
+    if(!reg || !mp || mp <= reg || !me.tier || me.tier === 'NONE') return null;
+    if(me.tier === 'LOSERS_CONSOLATION_LADDER') return CONS;
+    if(me.tier === 'WINNERS_CONSOLATION_LADDER') return { name: 'Placings play-off', short: 'Placings', stakes: 'Playing for a higher finish' };
+    return roundName(mp - reg, Math.max(1, Math.ceil(Math.log2(pteams || 4))));
+  }
+  const st = L.settings || {}, start = +st.playoff_week_start;
+  if(!start || shown.week < start || !c.wb || !c.wb.length) return null;
+  const R = Math.max(...c.wb.map(m => m.r)), k = shown.week - start;
+  const r = st.playoff_round_type === 2 ? Math.floor(k / 2) + 1 : st.playoff_round_type === 1 ? Math.min(k + 1, R) : k + 1;
+  const has = m => m.t1 === c.myRid || m.t2 === c.myRid;
+  const m = c.wb.find(m => m.r === r && has(m));
+  if(m) return roundName(r, R, m.p);
+  if(c.wb.some(m => m.r === r + 1 && has(m))) return { name: 'Finals bye', short: 'Bye', stakes: 'Straight through to the next round' };
+  if(c.lb && c.lb.some(m => m.r === r && has(m))) return CONS;
+  return null;
+}
+// Sleeper keeps the finals in a bracket of its own; fetched once the finals start, then hourly
+let bracketsAt = 0;
+async function loadBrackets(){
+  if(!nfl) return;
+  bracketsAt = Date.now();
+  await Promise.all(leagues.filter(L => !L.espn && ctx[L.league_id] && +(L.settings || {}).playoff_week_start && nfl.week >= +L.settings.playoff_week_start).map(async L => {
+    const c = ctx[L.league_id];
+    try{ c.wb = await sleeper(`/league/${L.league_id}/winners_bracket`); }catch{}
+    try{ c.lb = await sleeper(`/league/${L.league_id}/losers_bracket`); }catch{}
+  }));
+  render();
+}
 function render(){
   const lid = cfg.league, c = ctx[lid]; if(!shown) return;
   if(!c){
@@ -978,6 +1036,9 @@ function render(){
   $('#mbar').style.width = (op ? (tot ? myP / tot * 100 : 50) : 100) + '%';
   const m = myP - opP;
   $('#mlabel').innerHTML = op ? (Math.abs(m) < 0.05 ? '<b>All square</b>' : `<b class="${m > 0 ? 'up' : 'down'}">${m > 0 ? 'Up' : 'Down'} ${f1(Math.abs(m))}</b>`) : '';
+  const fin = finals(lid, me);
+  $('#poBox').hidden = !fin; $('#poBox').classList.toggle('cons', !!(fin && fin.cons)); $('#score').classList.toggle('finals', !!(fin && !fin.cons));
+  if(fin){ $('#poName').textContent = fin.name; $('#poStake').textContent = fin.stakes; }
   $('#week').textContent = 'Week ' + shown.week;
   $('#myRows').innerHTML = rows(lid, me, (me && me.starters) || [], labels.map(lab), 'me');
   if(c.myRid == null) $('#myRows').innerHTML = '<div class="empty">Choose your team above to see your starters.</div>';
@@ -992,7 +1053,7 @@ function render(){
   // Android app: keep the live score in the notification shade
   if(window.FantaseeAndroid && FantaseeAndroid.score && c.myRid != null && me){
     const line = op ? `${teamName(lid, me.roster_id)} ${f1(myP)} – ${f1(opP)} ${teamName(lid, op.roster_id)}  ${m >= 0 ? '▲' : '▼'}${f1(Math.abs(m))}` : `${teamName(lid, me.roster_id)} ${f1(myP)}`;
-    try{ FantaseeAndroid.score(c.L.name.trim() + ' · Week ' + shown.week, line); }catch{}
+    try{ FantaseeAndroid.score(c.L.name.trim() + ' · ' + (fin ? fin.name : 'Week ' + shown.week), line); }catch{}
   }
   renderFeed();
 }
@@ -1007,8 +1068,9 @@ function renderTicker(){
   for(const L of leagues){
     const lid = L.league_id, { me, op } = sides(shown, lid); if(!me) continue;
     const a = me.points || 0, b = op ? op.points || 0 : 0, m = a - b;
+    const fin = finals(lid, me), fl = fin ? ` <span class="${fin.cons ? 'dm' : 'fin'}">${esc(fin.short)}</span>` : '';
     items.push(op
-      ? `<span><span class="dm">${esc(L.name.trim())}</span> ${esc(teamName(lid, me.roster_id))} ${f1(a)} – ${f1(b)} ${esc(teamName(lid, op.roster_id))} <span class="${m >= 0 ? 'up' : 'down'}">${m >= 0 ? '▲' : '▼'}${f1(Math.abs(m))}</span></span>`
+      ? `<span><span class="dm">${esc(L.name.trim())}</span>${fl} ${esc(teamName(lid, me.roster_id))} ${f1(a)} – ${f1(b)} ${esc(teamName(lid, op.roster_id))} <span class="${m >= 0 ? 'up' : 'down'}">${m >= 0 ? '▲' : '▼'}${f1(Math.abs(m))}</span></span>`
       : `<span><span class="dm">${esc(L.name.trim())}</span> ${esc(teamName(lid, me.roster_id))} ${f1(a)}</span>`);
   }
   for(const b of bets){
@@ -1696,7 +1758,9 @@ function drawPipBase(){
   }
   const L = it.L, lid = L.league_id, { me, op } = sides(shown, lid);
   c.fillStyle = '#8d99b0'; c.font = `600 22px ${ui}`; c.textAlign = 'right';
-  c.fillText(fitText(L.name.trim() + ' · Wk ' + shown.week, 500, 22, 600, ui), W - 24, 46);
+  const fin = finals(lid, me);
+  if(fin && !fin.cons) c.fillStyle = '#f5c451';
+  c.fillText(fitText(L.name.trim() + ' · ' + (fin ? fin.name : 'Wk ' + shown.week), 500, 22, 600, ui), W - 24, 46);
   dots(66);
   c.textAlign = 'left';
   if(!me){ c.fillStyle = '#8d99b0'; c.font = `600 28px ${ui}`; c.fillText('No matchup this week', 24, 200); return; }
@@ -2190,8 +2254,10 @@ const demo = (() => {
     sleeper(p){
       if(p.startsWith('/user/') && !p.includes('/leagues')) return Promise.resolve({ user_id: 'me' });
       if(p === '/state/nfl') return Promise.resolve({ week: 15, season: '2026' });
-      if(/^\/league\/[^/]+$/.test(p)) return Promise.resolve({ league_id: 'demo', name: 'Demo League', roster_positions: ['QB','RB','RB','WR','WR','TE','FLEX','FLEX','K','DEF','BN','BN'] });
-      if(p.includes('/leagues/')) return Promise.resolve([{ league_id: 'demo', name: 'Demo League', roster_positions: ['QB','RB','RB','WR','WR','TE','FLEX','FLEX','K','DEF','BN','BN'] }]);
+      if(p.endsWith('/winners_bracket')) return Promise.resolve([{ r: 1, m: 1, t1: 1, t2: 4, w: 1, l: 4 }, { r: 1, m: 2, t1: 2, t2: 3, w: 2, l: 3 }, { r: 2, m: 3, t1: 1, t2: 2, p: 1 }, { r: 2, m: 4, t1: 4, t2: 3, p: 3 }]);
+      if(p.endsWith('/losers_bracket')) return Promise.resolve([]);
+      if(/^\/league\/[^/]+$/.test(p)) return Promise.resolve({ league_id: 'demo', name: 'Demo League', settings: { playoff_week_start: 14 }, roster_positions: ['QB','RB','RB','WR','WR','TE','FLEX','FLEX','K','DEF','BN','BN'] });
+      if(p.includes('/leagues/')) return Promise.resolve([{ league_id: 'demo', name: 'Demo League', settings: { playoff_week_start: 14 }, roster_positions: ['QB','RB','RB','WR','WR','TE','FLEX','FLEX','K','DEF','BN','BN'] }]);
       if(p.endsWith('/rosters')) return Promise.resolve([{ roster_id: 1, owner_id: 'me', players: [...mine, '10', '11'] }, { roster_id: 2, owner_id: 'op', players: [...theirs, '30'] }, { roster_id: 3, owner_id: 'u3', players: [] }, { roster_id: 4, owner_id: 'u4', players: [] }, { roster_id: 5, owner_id: 'u5', players: [] }, { roster_id: 6, owner_id: 'u6', players: [] }]);
       if(p.endsWith('/users')) return Promise.resolve([{ user_id: 'me', display_name: 'youbeauts', metadata: { team_name: 'You Beauts' } }, { user_id: 'op', display_name: 'rival', metadata: { team_name: 'Schooner Sinkers' } }, { user_id: 'u3', display_name: 'Gridiron Gang' }, { user_id: 'u4', display_name: 'Punt Gods' }, { user_id: 'u5', display_name: 'Blitz Brothers' }, { user_id: 'u6', display_name: 'Hail Marys' }]);
       if(p === '/players/nfl'){ const o = {}; for(const [id, [n, pos, t]] of Object.entries(P)) o[id] = { full_name: n, position: pos, team: t }; return Promise.resolve(o); }
