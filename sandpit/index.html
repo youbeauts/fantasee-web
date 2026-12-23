@@ -358,6 +358,25 @@ details[open] summary h2::after{content:'Hide'}
 .ticker .tag{flex:none;height:100%;aspect-ratio:327/88;position:relative;background-color:#0b2a12}
 .ticker .tag .tmsg{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:var(--win);color:#05080e;font:800 15px var(--num);letter-spacing:.5px}
 .ticker .tag.msg .tmsg{display:flex}
+/* Christmas look (html.xmas): snow, a Santa hat on the logo, fairy lights on the score, candy-cane ticker edge */
+#snow{position:fixed;inset:0;pointer-events:none;z-index:4;overflow:hidden}
+#snow i{position:absolute;top:-12px;width:var(--s);height:var(--s);border-radius:50%;background:#fff;animation:snowfall var(--d) linear infinite}
+@keyframes snowfall{to{transform:translate(var(--x),104vh)}}
+.compact #snow,.tickeronly #snow,.minionly #snow,.reduce #snow{display:none}
+@media (prefers-reduced-motion:reduce){#snow{display:none}}
+.xmas .brand{position:relative}
+.xmas .brand::before{content:"";position:absolute;left:var(--hatx,17.5%);top:-17%;width:13%;aspect-ratio:1;transform:rotate(-18deg);pointer-events:none;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath d='M14 74 C22 40 44 14 72 16 C84 17 90 30 88 46 C80 36 72 34 66 40 C76 52 80 64 82 74 Z' fill='%23d9232f'/%3E%3Cpath d='M30 52 C40 34 56 24 70 24' stroke='%23ff6b74' stroke-width='5' fill='none' stroke-linecap='round' opacity='.6'/%3E%3Crect x='6' y='68' width='84' height='20' rx='10' fill='%23fff'/%3E%3Ccircle cx='88' cy='50' r='11' fill='%23fff'/%3E%3C/svg%3E") center/contain no-repeat;filter:drop-shadow(0 3px 4px rgba(0,0,0,.45))}
+.compact .brand::before,.boardonly .brand::before{display:none}
+.xmas .score{position:relative}
+.xmas .score::before{content:"";position:absolute;left:14px;right:14px;top:-6px;height:12px;pointer-events:none;
+  background:radial-gradient(circle,#ff4d5a 4px,transparent 4.5px) 0 0/48px 12px repeat-x,radial-gradient(circle,#2ee6a6 4px,transparent 4.5px) 16px 0/48px 12px repeat-x,radial-gradient(circle,#ffd25a 4px,transparent 4.5px) 32px 0/48px 12px repeat-x;
+  animation:twinkle 1.6s steps(2) infinite}
+@keyframes twinkle{50%{filter:brightness(1.45) saturate(1.2)}}
+.reduce.xmas .score::before{animation:none}
+.xmas .ticker::before{content:"";position:absolute;left:0;right:0;top:-2px;height:4px;z-index:1;background:repeating-linear-gradient(90deg,#e8323c 0 16px,#fff 16px 24px,#2ee6a6 24px 40px,#fff 40px 48px)}
+.ttrack .xm{color:#ff6b74;font-weight:700}
+.xmasopt{display:none!important}.xmasseason .xmasopt{display:grid!important}
 .tview{flex:1;overflow:hidden;height:100%;display:flex;align-items:center}
 .ttrack{display:flex;width:max-content;white-space:nowrap;will-change:transform;font:600 17px var(--num);color:#dfe6f2}
 .ttrack>span{flex:none;padding:0 14px}
@@ -393,6 +412,7 @@ details[open] summary h2::after{content:'Hide'}
     <div id="soundRows"></div>
     <input type="file" id="soundFile" accept="audio/*" hidden>
   </div>
+  <label class="xmasopt">Christmas look<select id="xmasSel"><option value="on">On until 27 December</option><option value="off">Off</option></select></label>
   <label><span>Ticker speed: <b id="sval">Normal</b></span><input type="range" id="speed" min="0" max="200" step="10" value="60"></label>
   <label><span>Spoiler delay: <b id="dval">0s</b></span><input type="range" id="delay" min="0" max="120" step="5" value="0"></label>
 </section>
@@ -517,6 +537,25 @@ if(qs.get('user')) cfg.user = qs.get('user').replace(/^@/, '');
 if(DEMO && !cfg.user && cfg.mode !== 'bets') cfg.user = 'demo';   // demo data needs no username
 // ticker speed in pixels per second (0 = paused); ?speed=90 overrides it for one window
 cfg.speed = qs.has('speed') && isFinite(+qs.get('speed')) ? Math.max(0, Math.min(400, +qs.get('speed'))) : store.get('speed', 60);
+// Christmas look: switches itself on from 20 to 27 December (device date), or any time with ?xmas
+const XMAS_SEASON = (() => { const d = new Date(); return d.getMonth() === 11 && d.getDate() >= 20 && d.getDate() <= 27; })() || qs.has('xmas');
+let XMAS = XMAS_SEASON && store.get('xmas', 'on') !== 'off';
+function applyXmas(){
+  document.documentElement.classList.toggle('xmasseason', XMAS_SEASON);
+  document.documentElement.classList.toggle('xmas', XMAS);
+  let s = document.getElementById('snow');
+  if(XMAS && !s){
+    s = document.createElement('div'); s.id = 'snow'; s.setAttribute('aria-hidden', 'true');
+    for(let i = 0; i < 34; i++){
+      const f = document.createElement('i'), z = Math.random();
+      f.style.cssText = `left:${(Math.random() * 100).toFixed(1)}%;--s:${(3 + z * 4).toFixed(1)}px;--d:${(10 + (1 - z) * 12).toFixed(1)}s;--x:${Math.round(Math.random() * 80 - 40)}px;animation-delay:-${(Math.random() * 22).toFixed(1)}s;opacity:${(.3 + z * .5).toFixed(2)}`;
+      s.appendChild(f);
+    }
+    document.body.appendChild(s);
+  }
+  if(s) s.hidden = !XMAS;
+}
+applyXmas();
 const speedName = v => v === 0 ? 'Paused' : v <= 30 ? 'Slow' : v <= 80 ? 'Normal' : v <= 130 ? 'Fast' : 'Very fast';
 let leagueOnly = qs.get('league');
 // ESPN leagues: saved IDs, plus ?espn=ID from a shared link (not saved until they pick a team)
@@ -997,6 +1036,7 @@ function renderTicker(){
       items.push(`<span>${esc(g.a)} ${esc(g.as)} @ ${esc(g.h)} ${esc(g.hs)} <span class="${g.state === 'in' ? 'lv' : 'dm'}">${esc(g.state === 'in' ? g.detail : 'Final')}</span></span>`);
     }
   }
+  if(XMAS && items.length) items.unshift('<span class="xm">🎄 Merry Christmas from Fantasee</span>');
   const html = items.join('');
   if(html === tickHTML) return;
   tickHTML = html;
@@ -1784,8 +1824,22 @@ function drawPipMiniTall(it, W, H, PAD, col, num){
   if(it.op){ c.font = `800 100px ${num}`; c.fillStyle = m >= 0 ? '#2ee6a6' : '#ff5d6c'; c.fillText(`${m >= 0 ? '▲' : '▼'}${f1(Math.abs(m))}`, PAD, y2); }
   c.textAlign = 'right'; c.font = `700 80px ${num}`; c.fillStyle = '#8d99b0'; c.fillText(`${pm.in + pm.pre} left`, W - PAD, y2); c.textAlign = 'left';
 }
+function drawPipXmas(){
+  const c = pipCx, W = pipCv.width, H = pipCv.height, t = Date.now() / 1000;
+  c.save();
+  for(let i = 0; i < 26; i++){
+    const a = (i * 0.618034) % 1, b = (i * 0.414214 + 0.3) % 1;
+    const x = a * W + Math.sin(t * 0.6 + i) * 12, y = ((t * (14 + b * 16) + b * H) % (H + 10)) - 5;
+    c.globalAlpha = .22 + b * .3; c.fillStyle = '#fff'; c.beginPath(); c.arc(x, y, 1.6 + b * 2.2, 0, 7); c.fill();
+  }
+  c.globalAlpha = 1;
+  const cols = ['#e8323c', '#ffffff', '#2ee6a6', '#ffffff'];
+  for(let x = 0, k = 0; x < W; x += 18, k++){ c.fillStyle = cols[k % 4]; c.fillRect(x, 0, 18, 6); }
+  c.restore();
+}
 function drawPip(){
   if(pipShape === 'mini') drawPipMini(); else drawPipBase();
+  if(XMAS) drawPipXmas();
   if(SANDPIT && pipHype && Date.now() < pipHype.until){
     const c = pipCx, t = 1 - (pipHype.until - Date.now()) / 2200, W = pipCv.width, H = pipCv.height;
     c.fillStyle = pipHype.cheer ? 'rgba(46,230,166,.22)' : 'rgba(255,93,108,.22)'; c.fillRect(0, 0, W, H);
@@ -2357,6 +2411,8 @@ function autoHype(kind, d, who){
   const label = kind === 'cheer' && who ? `${who.split(' ').pop().toUpperCase()}!` : null;
   hype(kind, label);
 }
+$('#xmasSel').value = XMAS ? 'on' : 'off';
+$('#xmasSel').addEventListener('change', e => { store.set('xmas', e.target.value); XMAS = e.target.value !== 'off'; applyXmas(); tickHTML = ''; renderTicker(); });
 if(SANDPIT){
   document.documentElement.classList.add('sandpit');
   for(const id of ['#fx', '#hype']){ const el = app.querySelector(id); if(el) document.body.append(el); }
