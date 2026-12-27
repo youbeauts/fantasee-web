@@ -1361,7 +1361,7 @@ function renderBets(){
       html += `<div class="leg ${x.st}${fl}"><span class="ic">${icon}</span><span><div class="ln">${esc(legLabel(l))}</div><div class="ls">${nGames > 1 && !['win', 'line'].includes(l.kind) ? esc(nick(legGame(b, l).a) + ' @ ' + nick(legGame(b, l).h) + ' · ') : ''}${esc(x.txt)}</div><div class="lp"><i style="width:${x.pct}%"></i></div></span><span class="lv">${esc(x.v)}</span></div>`;
     });
     if(b.from) html += `<div class="bfrom">Shared by ${esc(b.from)}${b.fromLeague ? ' · ' + esc(b.fromLeague) : ''}</div>`;
-    html += `<div class="bact">${b.from ? '' : `<button type="button" data-share="${esc(b.id)}">Share with league</button>`}<button type="button" data-edit="${esc(b.id)}">Edit</button><button type="button" data-del="${esc(b.id)}">Delete</button></div></div>`;
+    html += `<div class="bact">${b.from || !SANDPIT ? '' : `<button type="button" data-share="${esc(b.id)}">Share with league</button>`}<button type="button" data-edit="${esc(b.id)}">Edit</button><button type="button" data-del="${esc(b.id)}">Delete</button></div></div>`;
   }
   $('#betList').innerHTML = html;
   $('#betClear').hidden = !settled;
@@ -1686,7 +1686,7 @@ $('#betList').addEventListener('click', e => {
 });
 $('#betClear').addEventListener('click', () => { bets = bets.filter(b => { const s = betResult(b).st; return s !== 'won' && s !== 'lost'; }); saveBets(); tickHTML = ''; render(); });
 /* ---------- sharing a bet with the league: the legs travel inside a link, no server ---------- */
-const SHARE_BASE = 'https://youbeauts.github.io/fantasee-web/';
+const SHARE_BASE = 'https://youbeauts.github.io/fantasee-web/sandpit/';
 const poss = n => n + (/s$/i.test(n) ? "'" : "'s");
 const b64u = str => btoa(String.fromCharCode(...new TextEncoder().encode(str))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const unb64u = code => new TextDecoder().decode(Uint8Array.from(atob(code.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)));
@@ -1770,7 +1770,7 @@ function pasteBox(){
   el.innerHTML = `<div class="box"><h3 id="shareInTitle">Paste a mate's bet</h3>
     <p class="sub">Paste the Fantasee link they shared in your league chat.</p>
     <label for="sharePaste" class="sub" style="display:block;margin:0 0 6px">Link</label>
-    <textarea id="sharePaste" placeholder="https://youbeauts.github.io/fantasee-web/?addbet=…"></textarea>
+    <textarea id="sharePaste" placeholder="https://youbeauts.github.io/fantasee-web/sandpit/?addbet=…"></textarea>
     <p class="err" id="shareErr" hidden>That doesn't look like a Fantasee bet link.</p>
     <div class="bact"><button type="button" class="btn go" data-scheck>Show the bet</button><button type="button" data-sx>Cancel</button></div></div>`;
   el.hidden = false; el.querySelector('#sharePaste').focus();
@@ -1785,12 +1785,13 @@ function addShared(){
   shareBox().hidden = true; pendingShare = null;
   notice('Bet added. It updates live with your own.', 6000);
 }
+$('#betPaste').hidden = !SANDPIT;   // sharing bets is being tried out in the sandpit first
 $('#betPaste').addEventListener('click', pasteBox);
 document.addEventListener('keydown', e => { if(e.key === 'Escape' && pendingShare !== undefined){ const el = document.getElementById('shareIn'); if(el && !el.hidden){ el.hidden = true; pendingShare = null; } } });
 if(qs.has('addbet')){
-  const s = readShared(location.search);
+  const s = SANDPIT ? readShared(location.search) : null;
   try{ const u = new URL(location.href); u.searchParams.delete('addbet'); history.replaceState(null, '', u.pathname + (u.search || '') + u.hash); }catch{}
-  if(s) setTimeout(() => showShared(s), 400); else setTimeout(() => notice("That bet link didn't work. Ask for it again.", 8000), 400);
+  if(s) setTimeout(() => showShared(s), 400); else if(SANDPIT) setTimeout(() => notice("That bet link didn't work. Ask for it again.", 8000), 400);
 }
 addEventListener('storage', e => { if(e.key === 'slv:bets'){ bets = store.get('bets', []); tickHTML = ''; render(); } });
 
