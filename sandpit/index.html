@@ -1695,13 +1695,14 @@ function betLink(b){
   const by = c && c.myRid != null ? teamName(lid, c.myRid) : '';
   // the legs and the game only: stake and returns stay on your phone
   const legs = b.legs.map(l => Object.fromEntries(Object.entries(l).filter(([k, v]) => !k.startsWith('_') && v !== '' && v != null && typeof v !== 'object')));
-  const d = { v: 1, t: b.title || 'Bet', a: b.a || '', h: b.h || '', m: !!b.multi, legs, by, ln: L ? L.name.trim() : '' };
+  const title = String(b.title || 'Bet').replace(/\s*@\s*\$?\d+(?:\.\d+)?\s*$/, '').trim() || 'Bet';   // no odds in shared bets
+  const d = { v: 1, t: title, a: b.a || '', h: b.h || '', m: !!b.multi, legs, by, ln: L ? L.name.trim() : '' };
   return { url: SHARE_BASE + '?addbet=' + b64u(JSON.stringify(d)), by, ln: d.ln };
 }
 async function shareBet(b){
   const { url, by, ln } = betLink(b);
   const n = b.legs.length;
-  const text = `🏈 ${by ? poss(by) : 'My'} bet${ln ? ' for ' + ln : ''}: ${b.title || 'Bet'}, ${n} leg${n === 1 ? '' : 's'}. Follow it live in Fantasee (18+):`;
+  const text = `🏈 ${by ? poss(by) : 'My'} bet${ln ? ' for ' + ln : ''}: ${JSON.parse(unb64u(url.split('addbet=')[1])).t}, ${n} leg${n === 1 ? '' : 's'}. Follow it live in Fantasee (18+):`;
   if(navigator.share){ try{ await navigator.share({ title: 'Fantasee bet', text, url }); return; }catch(e){ if(e && e.name === 'AbortError') return; } }
   copyText(text + ' ' + url);
   notice('Link copied. Paste it in your league chat.', 6000);
@@ -1734,7 +1735,7 @@ function readShared(code){
     legs.push(o);
   }
   const team = x => /^[A-Z]{2,3}$/.test(x || '') ? x : '';
-  return { key: m[1].slice(-40), title: str(d.t, 60) || 'Bet', a: team(d.a), h: team(d.h), multi: !!d.m, legs, by: str(d.by, 40), ln: str(d.ln, 60) };
+  return { key: m[1].slice(-40), title: str(d.t, 60).replace(/\s*@\s*\$?\d+(?:\.\d+)?\s*$/, '').trim() || 'Bet', a: team(d.a), h: team(d.h), multi: !!d.m, legs, by: str(d.by, 40), ln: str(d.ln, 60) };
 }
 let pendingShare = null;
 function shareBox(){
