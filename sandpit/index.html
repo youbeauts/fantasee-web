@@ -258,6 +258,16 @@ details[open] summary h2::after{content:'Hide'}
 .leg .lv{font:700 20px var(--num);font-variant-numeric:tabular-nums;text-align:right}
 .leg.flash{animation:flash 2.2s}
 .bact{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.bfrom{font-size:12px;color:var(--warn,#ffc44d);margin-top:2px}
+#shareIn{position:fixed;inset:0;z-index:50;background:rgba(5,8,14,.78);display:flex;align-items:center;justify-content:center;padding:16px}
+#shareIn[hidden]{display:none}
+#shareIn .box{width:min(440px,100%);max-height:88vh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;box-sizing:border-box}
+#shareIn h3{margin:0 0 4px;font-size:20px}
+#shareIn .sub{font-size:13px;color:var(--dim);margin:0 0 12px}
+#shareIn ul{margin:0 0 12px;padding-left:20px;font-size:15px;line-height:1.5}
+#shareIn textarea{width:100%;box-sizing:border-box;min-height:84px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit;font-size:14px}
+#shareIn .hint{font-size:12px;color:var(--dim);margin:10px 0 0}
+#shareIn .err{color:var(--loss,#ff5d6c);font-size:13px;margin:8px 0 0}
 .bact button,.bact .btn{min-height:40px;padding:7px 12px;font-size:14px}
 .btn{display:inline-flex;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:8px;cursor:pointer}
 .btn.go{background:var(--win);color:#05080e;border-color:var(--win);font-weight:600}
@@ -283,6 +293,7 @@ details[open] summary h2::after{content:'Hide'}
     <label class="btn go" for="betShot">Add from screenshot</label>
     <input type="file" id="betShot" accept="image/*" hidden>
     <button id="betManual" type="button">Add manually</button>
+    <button id="betPaste" type="button">Paste a mate's bet</button>
     <button id="betClear" type="button" hidden>Clear settled</button>
   </div>
   <p class="tvonly tvbetnote">To add bets, scan the code at the top with your phone and add them there. They appear here straight away.</p>
@@ -1349,7 +1360,8 @@ function renderBets(){
       const icon = { pre: '○', live: '●', won: '✓', lost: '✗' }[x.st];
       html += `<div class="leg ${x.st}${fl}"><span class="ic">${icon}</span><span><div class="ln">${esc(legLabel(l))}</div><div class="ls">${nGames > 1 && !['win', 'line'].includes(l.kind) ? esc(nick(legGame(b, l).a) + ' @ ' + nick(legGame(b, l).h) + ' · ') : ''}${esc(x.txt)}</div><div class="lp"><i style="width:${x.pct}%"></i></div></span><span class="lv">${esc(x.v)}</span></div>`;
     });
-    html += `<div class="bact"><button type="button" data-edit="${esc(b.id)}">Edit</button><button type="button" data-del="${esc(b.id)}">Delete</button></div></div>`;
+    if(b.from) html += `<div class="bfrom">Shared by ${esc(b.from)}${b.fromLeague ? ' · ' + esc(b.fromLeague) : ''}</div>`;
+    html += `<div class="bact">${b.from ? '' : `<button type="button" data-share="${esc(b.id)}">Share with league</button>`}<button type="button" data-edit="${esc(b.id)}">Edit</button><button type="button" data-del="${esc(b.id)}">Delete</button></div></div>`;
   }
   $('#betList').innerHTML = html;
   $('#betClear').hidden = !settled;
@@ -1668,10 +1680,117 @@ $('#betShot').addEventListener('change', async e => {
 $('#betManual').addEventListener('click', () => { draft = { ...parseSlip(''), title: 'Bet' }; renderEditor(); });
 $('#betList').addEventListener('click', e => {
   const t = e.target.closest('button'); if(!t) return;
+  if(t.dataset.share){ const b = bets.find(x => x.id === t.dataset.share); if(b) shareBet(b); }
   if(t.dataset.del){ bets = bets.filter(b => b.id !== t.dataset.del); saveBets(); tickHTML = ''; render(); }
   if(t.dataset.edit){ const b = bets.find(x => x.id === t.dataset.edit); if(b){ draft = JSON.parse(JSON.stringify({ ...b, editing: true })); renderEditor(); $('#betEditor').scrollIntoView({ behavior: 'smooth', block: 'start' }); } }
 });
 $('#betClear').addEventListener('click', () => { bets = bets.filter(b => { const s = betResult(b).st; return s !== 'won' && s !== 'lost'; }); saveBets(); tickHTML = ''; render(); });
+/* ---------- sharing a bet with the league: the legs travel inside a link, no server ---------- */
+const SHARE_BASE = 'https://youbeauts.github.io/fantasee-web/';
+const poss = n => n + (/s$/i.test(n) ? "'" : "'s");
+const b64u = str => btoa(String.fromCharCode(...new TextEncoder().encode(str))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64u = code => new TextDecoder().decode(Uint8Array.from(atob(code.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)));
+function betLink(b){
+  const lid = cfg.league, c = ctx[lid], L = c && c.L;
+  const by = c && c.myRid != null ? teamName(lid, c.myRid) : '';
+  // the legs and the game only: stake and returns stay on your phone
+  const legs = b.legs.map(l => Object.fromEntries(Object.entries(l).filter(([k, v]) => !k.startsWith('_') && v !== '' && v != null && typeof v !== 'object')));
+  const d = { v: 1, t: b.title || 'Bet', a: b.a || '', h: b.h || '', m: !!b.multi, legs, by, ln: L ? L.name.trim() : '' };
+  return { url: SHARE_BASE + '?addbet=' + b64u(JSON.stringify(d)), by, ln: d.ln };
+}
+async function shareBet(b){
+  const { url, by, ln } = betLink(b);
+  const n = b.legs.length;
+  const text = `🏈 ${by ? poss(by) : 'My'} bet${ln ? ' for ' + ln : ''}: ${b.title || 'Bet'}, ${n} leg${n === 1 ? '' : 's'}. Follow it live in Fantasee (18+):`;
+  if(navigator.share){ try{ await navigator.share({ title: 'Fantasee bet', text, url }); return; }catch(e){ if(e && e.name === 'AbortError') return; } }
+  copyText(text + ' ' + url);
+  notice('Link copied. Paste it in your league chat.', 6000);
+}
+function copyText(t){
+  try{ if(navigator.clipboard && window.isSecureContext){ navigator.clipboard.writeText(t).catch(() => fallbackCopy(t)); return; } }catch{}
+  fallbackCopy(t);
+}
+function fallbackCopy(t){
+  const ta = document.createElement('textarea'); ta.value = t; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;left:-9999px;top:0';
+  document.body.append(ta); ta.select(); try{ document.execCommand('copy'); }catch{} ta.remove();
+}
+// a link from a mate: check every field before it goes anywhere near the page
+function readShared(code){
+  const m = /[?&]addbet=([A-Za-z0-9_-]+)/.exec(code) || /^([A-Za-z0-9_-]{20,})$/.exec(String(code).trim());
+  if(!m || m[1].length > 6000) return null;
+  let d; try{ d = JSON.parse(unb64u(m[1])); }catch{ return null; }
+  const str = (x, n) => typeof x === 'string' ? x.slice(0, n) : '';
+  if(!d || d.v !== 1 || !Array.isArray(d.legs) || !d.legs.length || d.legs.length > 20) return null;
+  const legs = [];
+  for(const l of d.legs){
+    if(!l || typeof l !== 'object' || !KINDS[l.kind]) return null;
+    const o = {};
+    for(const [k, v] of Object.entries(l).slice(0, 16)){
+      if(!/^[a-zA-Z]{1,12}$/.test(k)) continue;
+      if(typeof v === 'string') o[k] = v.slice(0, 60);
+      else if(typeof v === 'number' && isFinite(v)) o[k] = v;
+      else if(typeof v === 'boolean') o[k] = v;
+    }
+    legs.push(o);
+  }
+  const team = x => /^[A-Z]{2,3}$/.test(x || '') ? x : '';
+  return { key: m[1].slice(-40), title: str(d.t, 60) || 'Bet', a: team(d.a), h: team(d.h), multi: !!d.m, legs, by: str(d.by, 40), ln: str(d.ln, 60) };
+}
+let pendingShare = null;
+function shareBox(){
+  let el = document.getElementById('shareIn');
+  if(!el){
+    el = document.createElement('div'); el.id = 'shareIn'; el.hidden = true;
+    el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-labelledby', 'shareInTitle');
+    el.addEventListener('click', e => {
+      if(e.target === el || e.target.closest('[data-sx]')) { el.hidden = true; pendingShare = null; return; }
+      if(e.target.closest('[data-sadd]')) addShared();
+      if(e.target.closest('[data-scheck]')){ const s = readShared(el.querySelector('#sharePaste').value); if(s) showShared(s); else el.querySelector('#shareErr').hidden = false; }
+    });
+    document.body.append(el);
+  }
+  return el;
+}
+function showShared(s){
+  pendingShare = s;
+  const el = shareBox(), have = bets.some(b => b.shareKey === s.key);
+  const mobileWeb = /Android|iPhone|iPad/.test(navigator.userAgent) && !window.FantaseeAndroid && !matchMedia('(display-mode: standalone)').matches;
+  el.innerHTML = `<div class="box"><h3 id="shareInTitle">${esc(s.by ? poss(s.by) + ' bet' : "A mate's bet")}</h3>
+    <p class="sub">${esc(s.title)}${s.ln ? ' · ' + esc(s.ln) : ''}</p>
+    <ul>${s.legs.map(l => `<li>${esc(legLabel(l))}</li>`).join('')}</ul>
+    ${have ? '<p class="sub">This bet is already in your bets.</p>' : ''}
+    <div class="bact">${have ? '' : '<button type="button" class="btn go" data-sadd>Add to my bets</button>'}<button type="button" data-sx>${have ? 'Close' : 'No thanks'}</button></div>
+    <p class="hint">It's tracked live with your own bets, marked as shared. Stake and returns aren't included.${mobileWeb ? ' Use the Fantasee app or home screen version? Copy this link and tap “Paste a mate\'s bet” there instead.' : ''}</p></div>`;
+  el.hidden = false;
+  const go = el.querySelector('[data-sadd]') || el.querySelector('[data-sx]'); if(go) go.focus();
+}
+function pasteBox(){
+  const el = shareBox();
+  el.innerHTML = `<div class="box"><h3 id="shareInTitle">Paste a mate's bet</h3>
+    <p class="sub">Paste the Fantasee link they shared in your league chat.</p>
+    <label for="sharePaste" class="sub" style="display:block;margin:0 0 6px">Link</label>
+    <textarea id="sharePaste" placeholder="https://youbeauts.github.io/fantasee-web/?addbet=…"></textarea>
+    <p class="err" id="shareErr" hidden>That doesn't look like a Fantasee bet link.</p>
+    <div class="bact"><button type="button" class="btn go" data-scheck>Show the bet</button><button type="button" data-sx>Cancel</button></div></div>`;
+  el.hidden = false; el.querySelector('#sharePaste').focus();
+}
+function addShared(){
+  const s = pendingShare; if(!s) return;
+  if(!bets.some(b => b.shareKey === s.key)){
+    bets.push({ id: 's' + Date.now().toString(36), title: s.by ? `${poss(s.by)} ${s.title}` : s.title, stake: '', ret: '', a: s.a, h: s.h, multi: s.multi, legs: s.legs, from: s.by || 'a mate', fromLeague: s.ln, shareKey: s.key });
+    saveBets(); tickHTML = '';
+    try{ render(); }catch{}
+  }
+  shareBox().hidden = true; pendingShare = null;
+  notice('Bet added. It updates live with your own.', 6000);
+}
+$('#betPaste').addEventListener('click', pasteBox);
+document.addEventListener('keydown', e => { if(e.key === 'Escape' && pendingShare !== undefined){ const el = document.getElementById('shareIn'); if(el && !el.hidden){ el.hidden = true; pendingShare = null; } } });
+if(qs.has('addbet')){
+  const s = readShared(location.search);
+  try{ const u = new URL(location.href); u.searchParams.delete('addbet'); history.replaceState(null, '', u.pathname + (u.search || '') + u.hash); }catch{}
+  if(s) setTimeout(() => showShared(s), 400); else setTimeout(() => notice("That bet link didn't work. Ask for it again.", 8000), 400);
+}
 addEventListener('storage', e => { if(e.key === 'slv:bets'){ bets = store.get('bets', []); tickHTML = ''; render(); } });
 
 /* ---------- mini strip ---------- */
